@@ -4,15 +4,35 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}bulgaria_osint{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
-  <header>
-    <a class="brand" href="/">▚ bulgaria_osint</a>
-    <nav><a href="/">Търсене</a><a href="/path">Път X → Y</a></nav>
-  </header>
-  <main>{% block body %}{% endblock %}</main>
-  <footer>Всички данни са от публични регистри. Всеки факт е с източник и дата. Проверявайте преди публикуване.</footer>
-  {% block scripts %}{% endblock %}
+{% set path = request.url.path %}
+<aside class="side">
+  <a class="brand" href="/"><span class="logo">▚</span> bulgaria<b>_osint</b></a>
+  <form class="side-search" action="/search"><input name="q" placeholder="Име, фирма, ЕИК…" aria-label="Търсене"></form>
+  <nav>
+    <span class="nav-h">Разследване</span>
+    <a href="/" class="{{ 'on' if path == '/' }}"><i>◉</i>Табло</a>
+    <a href="/search" class="{{ 'on' if path.startswith('/search') }}"><i>⌕</i>Търсене</a>
+    <a href="/path" class="{{ 'on' if path.startswith('/path') }}"><i>⇢</i>Път X → Y</a>
+    <a href="/cases" class="{{ 'on' if path.startswith('/cases') }}"><i>▤</i>Казуси</a>
+    <a href="/watch" class="{{ 'on' if path.startswith('/watch') }}"><i>◎</i>Наблюдение</a>
+    <a href="/docs" class="{{ 'on' if path.startswith('/docs') }}"><i>⎘</i>Документи</a>
+    <span class="nav-h">Анализи</span>
+    <a href="/flags" class="{{ 'on' if path.startswith('/flags') }}"><i>⚑</i>Червени флагове</a>
+    <a href="/rings" class="{{ 'on' if path.startswith('/rings') }}"><i>⬡</i>Обръчи</a>
+    <a href="/contracts" class="{{ 'on' if path.startswith('/contracts') }}"><i>€</i>Обществени поръчки</a>
+    <a href="/peps" class="{{ 'on' if path.startswith('/peps') }}"><i>♜</i>Политически лица</a>
+    <a href="/offshore" class="{{ 'on' if path.startswith('/offshore') }}"><i>⚓</i>Офшорни връзки</a>
+    <span class="nav-h">Система</span>
+    <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
+  </nav>
+  <p class="side-foot">Данни от публични регистри. Всеки факт е с източник и дата. ≈ означава съвпадение по име, не доказана самоличност.</p>
+</aside>
+<main>{% block body %}{% endblock %}</main>
+{% block scripts %}{% endblock %}
 </body>
 </html>

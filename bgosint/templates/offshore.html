@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Офшорни връзки · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Офшорни връзки</h1>
+<div class="grid2">
+  <section class="card">
+    <h2>Фирми в ТР с офшорен контрол или собственик ({{ tr | length }})</h2>
+    <table class="tbl">{% for r in tr %}<tr><td>{{ m.ent(r.id, r.name, 'company') }}</td><td class="small">{{ r.detail }}</td></tr>
+      {% else %}<tr><td class="muted">Няма в изтеглените данни.</td></tr>{% endfor %}</table>
+  </section>
+  <section class="card">
+    <h2>Offshore Leaks: обекти, свързани с България ({{ icij | length }})</h2>
+    <p class="muted small">Източник: ICIJ Offshore Leaks Database (Panama, Paradise, Pandora Papers и др.), ODbL. Цитирайте ICIJ.</p>
+    <table class="tbl">{% for r in icij %}<tr><td>{{ m.ent(r.id, r.name, r.kind) }}</td><td class="small muted">{{ r.detail }}</td>
+      <td>{% for mid in (r.matches or '').split(',') if mid %}<a class="chip" href="/e/{{ mid | urlencode }}">≈ в ТР</a>{% endfor %}</td></tr>{% endfor %}</table>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Наблюдение · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Наблюдение</h1>
+<p class="muted">Промените при наблюдаваните фирми и лица от последните импорти. Новите от последното ви посещение са отбелязани.
+  Добавяте обект с бутона <b>◎ Наблюдавай</b> в профила му.</p>
+<div class="grid-side">
+  <section class="card">
+    <h2>Промени</h2>
+    <ul class="feed">
+      {% for ev in events %}<li class="{{ 'new' if ev.is_new }}"><time>{{ ev.date }}</time> <span class="ev {{ ev.kind }}">{{ ev.kind }}</span>
+        <a href="/e/{{ ev.entity_id | urlencode }}">{{ ev.name }}</a> {{ ev.text }} <span class="muted small mono">{{ ev.source }}</span></li>
+      {% else %}<li class="muted">Няма промени при наблюдаваните обекти.</li>{% endfor %}
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Наблюдавани ({{ items | length }})</h2>
+    <table class="tbl">{% for i in items %}
+      <tr><td>{{ m.ent(i.entity_id, i.name, i.kind) }}{% if i.new %} <span class="badge">{{ i.new }} нови</span>{% endif %}</td>
+        <td><form method="post" action="/watch/{{ i.entity_id | urlencode }}"><button class="link" title="Спри наблюдението">✕</button></form></td></tr>
+      {% else %}<tr><td class="muted">Нищо не се наблюдава.</td></tr>{% endfor %}</table>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Червени флагове · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Червени флагове</h1>
+<p class="muted">Автоматични сигнали за проверка. Не са доказателство за нарушение: всеки флаг показва откъде идва.</p>
+<p class="chips">
+  <a class="chip {{ 'sel' if not code }}" href="/flags">всички</a>
+  {% for c in counts %}<a class="chip f-{{ c.code }} {{ 'sel' if code == c.code }}" href="/flags?code={{ c.code }}">{{ FLAG_NAMES.get(c.code, c.code) }} <b>{{ c.n }}</b></a>{% endfor %}
+</p>
+<table class="tbl">
+  <thead><tr><th>Обект</th><th>Флагове</th><th>Подробности</th><th class="num">Риск</th></tr></thead>
+  {% for r in rows %}
+  <tr><td>{{ m.ent(r.id, r.name, r.kind) }} {{ m.uic(r.id) }}</td><td>{{ m.codes(r.codes) }}</td><td class="small">{{ r.details | truncate(260) }}</td><td class="num">{{ m.risk(r.score) }}</td></tr>
+  {% else %}<tr><td colspan="4">Няма флагове.</td></tr>{% endfor %}
+</table>
+{% endblock %}

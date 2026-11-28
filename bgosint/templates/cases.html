@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Казуси · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Казуси</h1>
+<p class="muted">Казусът събира лица и фирми от едно разследване, бележки и документи. Системата сама търси как са свързани всички обекти в него.</p>
+<form class="card new-case" method="post" action="/cases">
+  <input name="title" placeholder="Заглавие на разследването" required maxlength="200" aria-label="Заглавие">
+  <textarea name="description" placeholder="Описание, хипотеза, източници…" rows="2" maxlength="5000" aria-label="Описание"></textarea>
+  <button>+ Нов казус</button>
+</form>
+<table class="tbl">
+  {% for c in cases %}<tr><td><a href="/cases/{{ c.id }}">{{ c.title }}</a><div class="muted small">{{ c.description | truncate(160) }}</div></td>
+    <td class="num">{{ c.n }} обекта</td><td class="mono muted">{{ c.created[:10] }}</td></tr>
+  {% else %}<tr><td class="muted">Все още няма казуси.</td></tr>{% endfor %}
+</table>
+{% endblock %}

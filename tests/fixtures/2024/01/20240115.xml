@@ -1,17 +1,20 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Измислени данни за тестове. -->
+<?xml version="1.0"?>
+<!-- Измислени данни за тестове, в реалния формат на data.egov.bg. -->
 <Message><Body><Deeds>
-  <Deed UIC="111111111" CompanyName="АЛФА ТЕСТ" LegalForm="ЕООД">
+  <Deed DeedStatus="N" CompanyName="АЛФА ТЕСТ" UIC="111111111" LegalForm="EOOD">
+    <IncomingPackageInfo PackageType="New"><Documents/></IncomingPackageInfo>
     <SubDeed SubUICType="MainCircumstances">
-      <Seat FieldEntryDate="2024-01-15T00:00:00"><Address><Settlement>София</Settlement><Street>ул. Тестова</Street><StreetNumber>1</StreetNumber></Address></Seat>
-      <Managers><Manager FieldEntryDate="2024-01-15T00:00:00"><Person><Name>ИВАН ТЕСТОВ</Name><Indent>hashA</Indent><IndentType>EGN</IndentType></Person></Manager></Managers>
-      <SoleCapitalOwner FieldEntryDate="2024-01-15T00:00:00"><Subject><Name>БЕТА ХОЛДИНГ</Name><Indent>222222222</Indent></Subject></SoleCapitalOwner>
+      <Seat FieldOperation="Add" FieldIdent="00050" FieldEntryDate="2024-01-15T09:00:00"><Address><Country>БЪЛГАРИЯ</Country><SettlementEKATTE>68134</SettlementEKATTE><Settlement>гр. София</Settlement><Street>ул. Тестова</Street><StreetNumber>1</StreetNumber></Address></Seat>
+      <Managers FieldOperation="Add" FieldIdent="00070" FieldEntryDate="2024-01-15T09:00:00"><Manager><Person Position=""><Indent>hashA</Indent><Name>ИВАН ТЕСТОВ</Name><IndentType>EGN</IndentType><CountryName>БЪЛГАРИЯ</CountryName></Person></Manager></Managers>
+      <SoleCapitalOwner FieldOperation="Add" FieldIdent="00230" FieldEntryDate="2024-01-15T09:00:00"><Subject><Indent>222222222</Indent><Name>БЕТА ХОЛДИНГ</Name><IndentType>UIC</IndentType></Subject></SoleCapitalOwner>
+      <Funds FieldOperation="Add" FieldIdent="00310" FieldEntryDate="2024-01-15T09:00:00" currency="EUR">2556</Funds>
     </SubDeed>
   </Deed>
-  <Deed UIC="222222222" CompanyName="БЕТА ХОЛДИНГ" LegalForm="АД">
+  <Deed DeedStatus="N" CompanyName="БЕТА ХОЛДИНГ" UIC="222222222" LegalForm="AD">
     <SubDeed SubUICType="MainCircumstances">
-      <BoardOfDirectorsMember FieldEntryDate="2024-01-15T00:00:00"><Person><Name>ПЕТЪР ПРИМЕРОВ</Name><Indent>hashB</Indent><IndentType>EGN</IndentType></Person></BoardOfDirectorsMember>
-      <Partners><Partner><Person><Name>МАРИЯ БЕЗИДЕНТИФИКАТОРОВА</Name></Person></Partner></Partners>
+      <BoardOfDirectors FieldOperation="Add" FieldIdent="00090" FieldEntryDate="2024-01-15T09:00:00"><Director><Subject><Indent>hashB</Indent><Name>ПЕТЪР ПРИМЕРОВ</Name><IndentType>EGN</IndentType></Subject></Director></BoardOfDirectors>
+      <Partners FieldOperation="Add" FieldIdent="00190" FieldEntryDate="2024-01-15T09:00:00"><Partner><Person><Indent/><Name>МАРИЯ БЕЗИДЕНТИФИКАТОРОВА</Name><IndentType>Undefined</IndentType></Person></Partner>
+        <Partner><Person><Indent>hashX</Indent><Name>JOHN DOE</Name><IndentType>BirthDate</IndentType><CountryName>БРИТАНСКИ ВИРДЖИНСКИ ОСТРОВИ</CountryName></Person></Partner></Partners>
     </SubDeed>
   </Deed>
 </Deeds></Body></Message>

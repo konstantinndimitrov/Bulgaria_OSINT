@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Източници · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Източници на данни</h1>
+<table class="tbl">
+  <thead><tr><th>Източник</th><th>Какво дава</th><th>Състояние</th><th>Лиценз</th></tr></thead>
+  <tr><td><b>Търговски регистър</b><div class="small"><a href="https://data.egov.bg/organisation/dataset/2df0c2af-e769-4397-be33-fcbe269806f3" target="_blank" rel="noopener">data.egov.bg, Агенция по вписванията</a></div></td>
+    <td>Дневни промени: фирми, собственици, управители, прехвърляния на дялове, запори, офшорен контрол. ЕГН са заменени с хеш.</td>
+    <td>{{ tr_files }} дневни файла, до {{ meta.tr_last_file or '—' }}; {{ counts.get('ТР', 0) }} връзки</td><td>CC0</td></tr>
+  <tr><td><b>ТР портал</b><div class="small">portal.registryagency.bg</div></td>
+    <td>Актуалното състояние на една фирма, при натискане на „Актуално от ТР“ в профила.</td><td>при поискване</td><td>публичен регистър</td></tr>
+  <tr><td><b>TED</b><div class="small"><a href="https://ted.europa.eu" target="_blank" rel="noopener">Официален вестник на ЕС</a></div></td>
+    <td>Възложени поръчки на български възложители: изпълнител с ЕИК, стойност, брой оферти.</td><td>до {{ meta.ted_last or '—' }}; {{ counts.get('TED', 0) }} връзки</td><td>свободна повторна употреба</td></tr>
+  <tr><td><b>OpenSanctions</b></td><td>Народни представители, магистрати (декларации пред ИВСС), национален списък за финансиране на тероризма.</td>
+    <td>{{ meta.opensanctions_last or '—' }}</td><td>CC BY-NC 4.0</td></tr>
+  <tr><td><b>ICIJ Offshore Leaks</b></td><td>Офшорни фирми и лица, свързани с България.</td><td>{{ meta.icij_last or '—' }}</td><td>ODbL, цитирайте ICIJ</td></tr>
+</table>
+
+<h2>Още не са включени</h2>
+<ul class="muted">
+  <li>Дарения за партии (ЕРИК, Сметна палата): таблиците се зареждат със скрипт, без машинночетим експорт.</li>
+  <li>Декларации пред КПК (register.cacbg.bg): сайтът връща грешка в сертификата.</li>
+  <li>Еврофондове (ИСУН): старият портал връща 404, новият не се отваря.</li>
+  <li>Имотен регистър: платен.</li>
+</ul>
+
+<h2>Обновяване</h2>
+<pre class="cmd">python -m bgosint update --days 30 --months 12</pre>
+<p class="muted">Свалят се само липсващите дневни файлове. За по-дълга история: <code>--since 2021-01-01</code> (около 1800 файла, ~18 GB).</p>
+{% endblock %}

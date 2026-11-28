@@ -3,51 +3,116 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from bgosint import db, graph, ingest_tr
+from bgosint import analysis, db, graph, ingest_tr, opensanctions, ted
 
 FIX = Path(__file__).parent / "fixtures"
 
+TED_NOTICE = {  # реална структура на отговора на TED API v3
+    "publication-number": "1-2024", "publication-date": "2024-02-01+01:00", "contract-conclusion-date": ["2024-02-01+02:00"],
+    "buyer-name": {"bul": ["ОБЩИНА ТЕСТ"]}, "buyer-identifier": ["000000001"],
+    "winner-name": {"bul": ["АЛФА ТЕСТ ЕООД", "АЛФА ТЕСТ ЕООД"]}, "winner-identifier": ["111111111", "111111111"],
+    "result-value-notice": "195583", "tender-value-cur": ["BGN"], "received-submissions-type-val": ["1", "1"],
+    "procedure-type": "open", "notice-title": {"bul": "България – Строителство – Ремонт на улица"},
+}
+
 
 @pytest.fixture
-def dbpath(tmp_path):
-    p = tmp_path / "t.db"
-    ingest_tr.main([str(FIX), "--db", str(p)])
-    return p
+def conn(tmp_path):
+    c = db.connect(str(tmp_path / "t.db"))
+    ingest_tr.run(FIX, c)
+    ted.store(c, ted.parse(TED_NOTICE))
+    opensanctions.import_csv(c, FIX / "bg_parliament.csv", "bg_parliament")
+    db.reindex(c)
+    analysis.run(c)
+    return c
 
 
-def test_import_and_search(dbpath):
-    c = db.connect(dbpath)
-    alfa = c.execute("SELECT * FROM entities WHERE id='c:111111111'").fetchone()
-    assert alfa["legal_form"] == "ЕООД" and "София" in alfa["address"]
-    assert c.execute("SELECT kind FROM entities WHERE id='c:222222222'").fetchone()["kind"] == "company"
-    assert [r["id"] for r in db.search(c, "иван тест")] == ["p:hashA"]
-    assert [r["id"] for r in db.search(c, "ivan testov")] == ["p:hashA"]  # латиница
-    assert [r["id"] for r in db.search(c, "222222222")] == ["c:222222222"]
-    assert c.execute("SELECT id FROM entities WHERE name LIKE 'МАРИЯ%'").fetchone()["id"].endswith("@222222222")
+def test_import_tr(conn):
+    alfa = conn.execute("SELECT * FROM entities WHERE id='c:111111111'").fetchone()
+    assert alfa["legal_form"] == "ЕООД" and "София" in alfa["address"] and alfa["registered"] == "2024-01-15"
+    assert alfa["capital"] == "2556 EUR"
+    beta = conn.execute("SELECT * FROM entities WHERE id='c:222222222'").fetchone()
+    assert beta["kind"] == "company" and beta["name"] == "БЕТА ХОЛДИНГ ГРУП"  # преименуване
+    # чужденец с рождена дата не се слива по датата, а по име + идентификатор
+    assert conn.execute("SELECT id FROM entities WHERE name='JOHN DOE'").fetchone()["id"] == "p:john doe|hashX"
 
 
-def test_erase_closes_link(dbpath):
-    c = db.connect(dbpath)
-    r = c.execute("SELECT since, until FROM links WHERE src='p:hashA' AND role='управител'").fetchone()
-    assert (r["since"], r["until"]) == ("2024-01-15", "2024-03-01")
+def test_erase_and_transfer(conn):
+    link = lambda src, role: conn.execute("SELECT since, until FROM links WHERE src=? AND role=?", (src, role)).fetchone()  # noqa: E731
+    assert tuple(link("p:hashA", "управител")) == ("2024-01-15", "2024-03-01")  # конкретно заличаване
+    assert link("p:john doe|hashX", "съдружник")["until"] == "2024-03-01"  # празно Erase затваря цялото поле
+    assert conn.execute("SELECT until FROM links WHERE src LIKE 'p:мария%' ").fetchone()["until"] == "2024-03-01"
+    assert link("p:hashC", "придобил дял")["until"] is None
+    kinds = {r["kind"] for r in conn.execute("SELECT kind FROM events WHERE entity_id='c:222222222'")}
+    assert {"add", "erase", "rename"} <= kinds
 
 
-def test_path_respects_date(dbpath):
-    c = db.connect(dbpath)
-    nodes, links = graph.shortest_path(c, "p:hashB", "p:hashA", "2024-02-01")
+def test_search(conn):
+    assert [r["id"] for r in db.search(conn, "иван тест")] == ["p:hashA"]
+    assert [r["id"] for r in db.search(conn, "ivan testov")] == ["p:hashA"]
+    assert [r["id"] for r in db.search(conn, "222222222")] == ["c:222222222"]
+
+
+def test_ted_dedupes_and_converts(conn):
+    rows = conn.execute("SELECT * FROM contracts").fetchall()
+    assert len(rows) == 1  # една фирма с две позиции = един договор
+    assert rows[0]["currency"] == "EUR" and round(rows[0]["value"]) == 100000 and rows[0]["bids"] == 1
+    assert rows[0]["title"] == "Ремонт на улица"
+    # обявление без ЕИК: изпълнителят се свързва с известната фирма по име без правната форма
+    no_id = dict(TED_NOTICE, **{"publication-number": "2-2024", "winner-name": {"bul": ["„Алфа Тест“ ЕООД"]},
+                                "winner-identifier": []})
+    ted.store(conn, ted.parse(no_id))
+    assert conn.execute("SELECT winner_id FROM contracts WHERE notice='2-2024'").fetchone()[0] == "c:111111111"
+
+
+def test_paths(conn):
+    nodes, links = graph.shortest_path(conn, "p:hashB", "p:hashA", "2024-02-01")
     assert nodes == ["p:hashB", "c:222222222", "c:111111111", "p:hashA"] and len(links) == 3
-    assert graph.shortest_path(c, "p:hashB", "p:hashA", "2024-04-01") is None
-    assert graph.shortest_path(c, "p:hashB", "p:hashA") is not None  # цялата история
+    assert graph.shortest_path(conn, "p:hashB", "p:hashA", "2024-04-01") is None
+    nodes, _ = graph.shortest_path(conn, "p:hashA", "c:000000001")  # през поръчка
+    assert nodes[-1] == "c:000000001"
+    assert graph.shortest_path(conn, "p:hashA", "c:000000001", groups=("mgmt", "own")) is None
 
 
-def test_web(dbpath, monkeypatch):
-    monkeypatch.setenv("BGOSINT_DB", str(dbpath))
+def test_flags_and_rings(conn):
+    codes = {r["code"] for r in conn.execute("SELECT code FROM flags WHERE entity_id='c:222222222'")}
+    assert "pep" in codes and "offshore" in codes  # ПЕП по име; собственик от БВО
+    assert conn.execute("SELECT code FROM flags WHERE entity_id='c:111111111' AND code='single_bid'").fetchone()
+    assert conn.execute("SELECT code FROM flags WHERE entity_id='c:111111111' AND code='new_winner'").fetchone()
+    # непознатото ПЕП лице без съвпадение не се свързва
+    assert not conn.execute("SELECT 1 FROM links WHERE src='os:Q2'").fetchone()
+    assert conn.execute("SELECT count(*) FROM flags GROUP BY entity_id, code HAVING count(*) > 1").fetchone() is None
+
+
+def test_web(conn, tmp_path, monkeypatch):
+    dbfile = conn.execute("PRAGMA database_list").fetchone()["file"]
+    monkeypatch.setenv("BGOSINT_DB", dbfile)
     from bgosint.app import app
     w = TestClient(app)
-    assert "ИВАН ТЕСТОВ" in w.get("/", params={"q": "ivan"}).text
-    assert "БЕТА ХОЛДИНГ" in w.get("/e/c:111111111").text
+    for url in ["/", "/search?q=ivan", "/e/c:111111111", "/e/p:hashA", "/path?a=p:hashB&b=p:hashA&date=2024-02-01",
+                "/flags", "/flags?code=pep", "/rings", "/contracts", "/contracts?single=1", "/peps", "/offshore",
+                "/watch", "/cases", "/docs", "/sources"]:
+        r = w.get(url)
+        assert r.status_code == 200, url
+    assert "ИВАН ТЕСТОВ" in w.get("/search", params={"q": "ivan"}).text
     g = w.get("/api/graph/c:111111111", params={"depth": 2, "date": "2024-02-01"}).json()["elements"]
     assert {"p:hashA", "p:hashB"} <= {e["data"]["id"] for e in g}
-    assert "ПЕТЪР ПРИМЕРОВ" in w.get("/path", params={"a": "p:hashA", "b": "p:hashB"}).text
-    assert w.get("/e/c:111111111", params={"date": "не-дата"}).status_code == 400
+    assert w.get("/e/c:111111111", params={"date": "x"}).status_code == 200
+    assert w.get("/path", params={"a": "x", "b": "y", "date": "не-дата"}).status_code == 400
     assert w.get("/e/c:000").status_code == 404
+    # наблюдение
+    w.post("/watch/c:111111111")
+    assert "АЛФА ТЕСТ" in w.get("/watch").text
+    # казус: създаване, добавяне, бележка, връзки, експорт
+    r = w.post("/cases", data={"title": "Тест", "entity_id": "p:hashA"})
+    cid = r.url.path.rsplit("/", 1)[-1]
+    w.post(f"/cases/{cid}/add", data={"entity_id": "p:hashB", "note": "защо"})
+    w.post(f"/cases/{cid}/note", data={"text": "бележка"})
+    assert "бележка" in w.get(f"/cases/{cid}").text
+    export = w.get(f"/cases/{cid}/export.json").json()
+    assert {"c:111111111", "c:222222222"} <= {e["id"] for e in export["entities"]}  # пътят минава през фирмите
+    assert len(export["links"]) >= 3
+    # документ: ЕИК и име се разпознават и влизат в казуса
+    r = w.post("/docs", data={"case_id": cid}, files={"file": ("d.txt", "Договор с 111111111 и ПЕТЪР ПРИМЕРОВ".encode())})
+    assert "АЛФА ТЕСТ" in r.text and "ПЕТЪР ПРИМЕРОВ" in r.text
+    assert w.post("/docs", files={"file": ("x.exe", b"MZ")}).status_code == 400

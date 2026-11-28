@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Търсене · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Търсене</h1>
+<form action="/search" class="big-search">
+  <input name="q" value="{{ q }}" placeholder="Име, фирма или ЕИК" autofocus aria-label="Търсене">
+  <select name="kind" aria-label="Вид"><option value="">всички</option>
+    {% for k, v in {'company': 'фирми', 'person': 'лица', 'offshore': 'офшорни'}.items() %}<option value="{{ k }}" {{ 'selected' if kind == k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <button>Търси</button>
+</form>
+{% if q %}
+<p class="muted">{{ results | length }} резултата{% if results | length == 200 %} (показани първите 200){% endif %}. Подредени по риск.</p>
+<table class="tbl">
+  {% for r in results %}
+  <tr><td>{{ m.ent(r.id, r.name, r.kind, r.score) }}</td><td>{{ m.uic(r.id) }} {% if r.legal_form %}<span class="muted">{{ r.legal_form }}</span>{% endif %}</td>
+    <td class="muted small">{{ r.address or r.country or '' }}</td><td class="muted small">{{ r.source }}</td></tr>
+  {% else %}<tr><td>Няма резултати за „{{ q }}“. Търсенето иска поне 3 знака; за фирма опитайте с ЕИК.</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">Търсенето разбира кирилица и латиница: <code>ivan petrov</code> намира „ИВАН ПЕТРОВ“.</p>{% endif %}
+{% endblock %}

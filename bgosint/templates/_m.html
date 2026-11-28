@@ -1,0 +1,40 @@
+{% macro kind(k) -%}
+<span class="tag {{ k }}">{{ {'company': 'фирма', 'person': 'лице', 'offshore': 'офшор'}.get(k, k) }}</span>
+{%- endmacro %}
+
+{% macro risk(score) -%}
+{% if score %}<span class="risk r{{ 3 if score >= 8 else (2 if score >= 4 else 1) }}" title="Сбор от теглата на червените флагове">⚑ {{ score }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro ent(id, name, k=None, score=0) -%}
+<span class="ent">{% if k %}{{ kind(k) }} {% endif %}<a href="/e/{{ id | urlencode }}">{{ name }}</a>{% if score %} {{ risk(score) }}{% endif %}</span>
+{%- endmacro %}
+
+{% macro codes(s) -%}
+{% for c in (s or '').split(',') if c %}<span class="chip f-{{ c }}">{{ FLAG_NAMES.get(c, c) }}</span>{% endfor %}
+{%- endmacro %}
+
+{% macro uic(id) -%}{% if id.startswith('c:') %}<span class="mono muted">ЕИК {{ id[2:] }}</span>{% endif %}{%- endmacro %}
+
+{% macro graph_controls(min_year, show_depth=True) -%}
+<div class="controls">
+  <label class="ctl">Към дата
+    <input type="range" id="g-date" data-min-year="{{ min_year }}" step="1" disabled>
+    <output id="g-date-out">цялата история</output>
+  </label>
+  <label class="ctl chk"><input type="checkbox" id="g-all" checked> цялата история</label>
+  {% if show_depth %}<label class="ctl">Дълбочина <select id="g-depth"><option selected>1</option><option>2</option><option>3</option></select></label>{% endif %}
+  <span class="ctl groups">{% for k, v in GROUPS.items() %}<label class="chk g-{{ k }}"><input type="checkbox" value="{{ k }}" {{ 'checked' if k != 'debt' }}> {{ v }}</label>{% endfor %}</span>
+  <button type="button" class="ghost" id="g-fit" title="Побери всичко">⤢</button>
+  <button type="button" class="ghost" id="g-png" title="Свали като PNG">PNG</button>
+</div>
+{%- endmacro %}
+
+{% macro legend() -%}
+<div class="legend">
+  <span><i class="dot company"></i>фирма</span><span><i class="dot person"></i>лице</span><span><i class="dot offshore"></i>офшор / ICIJ</span>
+  <span><i class="dot pep"></i>ПЕП</span><span><i class="ring-hint"></i>рисков (⚑)</span>
+  <span><i class="ln own"></i>собственост</span><span><i class="ln mgmt"></i>управление</span><span><i class="ln contract"></i>поръчка</span>
+  <span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln ended"></i>заличена</span>
+</div>
+{%- endmacro %}

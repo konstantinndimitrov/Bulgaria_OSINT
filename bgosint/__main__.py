@@ -1,0 +1,50 @@
+"""Команден ред: python -m bgosint <команда>
+
+  update [--days 30] [--months 12]   сваля и внася всичко, после пресмята флаговете и обръчите
+  tr-download [--days N | --since ГГГГ-ММ-ДД]
+  tr-import [папка]                  по подразбиране data/tr
+  ted [--months 12]
+  opensanctions [--no-download]
+  icij [--no-download]
+  analyze                            червени флагове и обръчи
+"""
+import argparse
+import os
+
+from . import analysis, db, icij, ingest_tr, opensanctions, ted, tr_download
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="bgosint", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("command", choices=["update", "tr-download", "tr-import", "ted", "opensanctions", "icij", "analyze"])
+    p.add_argument("path", nargs="?")
+    p.add_argument("--db", default=os.environ.get("BGOSINT_DB", "bgosint.db"))
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--since")
+    p.add_argument("--months", type=int, default=12)
+    p.add_argument("--no-download", action="store_true")
+    a = p.parse_args(argv)
+    conn = db.connect(a.db)
+    c = a.command
+    if c in ("update", "tr-download"):
+        tr_download.run(days=a.days, since=a.since)
+    if c in ("update", "tr-import"):
+        ingest_tr.run(a.path or "data/tr", conn)
+    if c in ("update", "ted"):
+        ted.run(conn, a.months)
+    if c in ("update", "opensanctions"):
+        if not a.no_download:
+            opensanctions.download()
+        opensanctions.run(conn)
+    if c in ("update", "icij"):
+        if not a.no_download and not os.path.exists("data/icij/full-oldb.zip"):
+            icij.download()
+        icij.run(conn)
+    if c != "tr-download":
+        db.reindex(conn)
+    if c in ("update", "analyze", "tr-import", "ted", "opensanctions", "icij"):
+        analysis.run(conn)
+
+
+if __name__ == "__main__":
+    main()

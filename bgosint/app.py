@@ -1,24 +1,35 @@
-"""Уеб интерфейс: търсене, профил с граф, път между двама. Старт: uvicorn bgosint.app:app"""
+"""Уеб интерфейс. Старт: uvicorn bgosint.app:app"""
+import io
+import json
 import os
+import re
 from contextlib import closing
-from datetime import date as Date
+from datetime import date as Date, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import db, graph
+from . import db, graph, tr_portal
+from .analysis import FLAG_NAMES
 
 HERE = Path(__file__).parent
 app = FastAPI(title="bulgaria_osint")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
+tpl.env.globals.update(FLAG_NAMES=FLAG_NAMES, GROUPS=graph.GROUPS, group=graph.group)
+tpl.env.filters["money"] = lambda v: f"{v or 0:,.0f}".replace(",", " ")
+MAX_UPLOAD = 20 * 1024 * 1024
 
 
 def conn():
     return closing(db.connect(os.environ.get("BGOSINT_DB", "bgosint.db")))
+
+
+def now():
+    return datetime.now().isoformat(timespec="seconds")
 
 
 def parse_date(s):
@@ -30,64 +41,418 @@ def parse_date(s):
         raise HTTPException(400, "Датата трябва да е във формат ГГГГ-ММ-ДД")
 
 
-def resolve(s):
+def parse_groups(s):
+    gs = tuple(g for g in (s or "").split(",") if g in graph.GROUPS)
+    return gs or graph.DEFAULT_GROUPS
+
+
+def resolve(c, s):
     s = s.strip()
-    return "c:" + s if s.isdigit() else s
+    if s.isdigit():
+        return "c:" + s
+    if c.execute("SELECT 1 FROM entities WHERE id=?", (s,)).fetchone():
+        return s
+    hit = db.search(c, s, 1)
+    return hit[0]["id"] if hit else s
 
 
-def to_cy(ents, edges, highlight=()):
-    nodes = [{"data": {"id": i, "label": e["name"], "kind": e["kind"], "hl": i in highlight}} for i, e in ents.items()]
-    links = [{"data": {"id": f'{r["src"]}|{r["dst"]}|{r["role"]}|{r["since"]}', "source": r["src"], "target": r["dst"],
-                       "label": r["role"], "since": r["since"], "until": r["until"], "doc": r["source"]}}
-             for r in edges if r["src"] in ents and r["dst"] in ents]
-    return nodes + links
+def render(request, name, **ctx):
+    return tpl.TemplateResponse(request, name, ctx)
 
+
+def back(request, fallback="/"):
+    ref = request.headers.get("referer") or fallback
+    return RedirectResponse(ref if ref.startswith(str(request.base_url)) else fallback, status_code=303)
+
+
+# ---------- табло и търсене ----------
 
 @app.get("/", response_class=HTMLResponse)
-def index(request: Request, q: str = ""):
+def dashboard(request: Request):
     with conn() as c:
-        results = db.search(c, q) if q else []
-        stats = c.execute("SELECT (SELECT count(*) FROM entities) e, (SELECT count(*) FROM links) l").fetchone()
-    return tpl.TemplateResponse(request, "index.html", {"q": q, "results": results, "stats": stats})
+        q = lambda sql, *a: c.execute(sql, a).fetchall()  # noqa: E731
+        stats = c.execute("""SELECT
+            (SELECT count(*) FROM entities WHERE kind='company') companies,
+            (SELECT count(*) FROM entities WHERE kind='person') persons,
+            (SELECT count(*) FROM entities WHERE kind='offshore') offshore,
+            (SELECT count(*) FROM links) links,
+            (SELECT count(*) FROM contracts) contracts,
+            (SELECT coalesce(sum(value), 0) FROM contracts) contracts_value,
+            (SELECT count(DISTINCT entity_id) FROM tags WHERE tag='ПЕП') peps,
+            (SELECT count(DISTINCT entity_id) FROM flags) flagged,
+            (SELECT count(*) FROM ring_info) rings""").fetchone()
+        ctx = dict(
+            stats=stats, meta=db.get_meta(c),
+            risky=q("""SELECT e.id, e.name, e.kind, sum(f.weight) score, group_concat(DISTINCT f.code) codes
+                       FROM flags f JOIN entities e ON e.id = f.entity_id GROUP BY e.id ORDER BY score DESC LIMIT 15"""),
+            events=q("""SELECT ev.*, e.name FROM events ev JOIN entities e ON e.id = ev.entity_id
+                        ORDER BY ev.date DESC, ev.rowid DESC LIMIT 25"""),
+            rings=q("SELECT * FROM ring_info ORDER BY ring_id LIMIT 8"),
+            single=q("SELECT * FROM contracts WHERE bids = 1 ORDER BY value DESC LIMIT 10"),
+            alerts=q("""SELECT count(*) n FROM events ev JOIN watch w ON w.entity_id = ev.entity_id
+                        WHERE ev.date > substr(coalesce(w.seen, ''), 1, 10)""")[0]["n"])
+    return render(request, "dashboard.html", **ctx)
 
+
+@app.get("/search", response_class=HTMLResponse)
+def search_page(request: Request, q: str = "", kind: str = ""):
+    with conn() as c:
+        results = db.search(c, q, 200, kind or None) if q else []
+    return render(request, "search.html", q=q, kind=kind, results=results)
+
+
+# ---------- профил ----------
 
 @app.get("/e/{eid:path}", response_class=HTMLResponse)
-def entity(request: Request, eid: str, date: str = ""):
-    d = parse_date(date)
+def entity(request: Request, eid: str):
     with conn() as c:
-        e = c.execute("SELECT * FROM entities WHERE id = ?", (eid,)).fetchone()
+        e = graph.entities(c, [eid]).get(eid)
         if not e:
             raise HTTPException(404, "Няма такъв обект")
-        rows = c.execute(
-            """SELECT l.*, s.name src_name, t.name dst_name FROM links l
-               JOIN entities s ON s.id = l.src JOIN entities t ON t.id = l.dst
-               WHERE l.src = ? OR l.dst = ? ORDER BY l.since""", (eid, eid)).fetchall()
-    return tpl.TemplateResponse(request, "entity.html", {"e": e, "rows": rows, "date": d or ""})
+        rows = c.execute("""SELECT l.*, s.name src_name, s.kind src_kind, t.name dst_name, t.kind dst_kind FROM links l
+                            JOIN entities s ON s.id = l.src JOIN entities t ON t.id = l.dst
+                            WHERE l.src = ? OR l.dst = ? ORDER BY l.until IS NOT NULL, l.since DESC""", (eid, eid)).fetchall()
+        ctx = dict(
+            e=e, rows=rows,
+            flags=c.execute("SELECT * FROM flags WHERE entity_id=? ORDER BY weight DESC", (eid,)).fetchall(),
+            tags=c.execute("SELECT * FROM tags WHERE entity_id=?", (eid,)).fetchall(),
+            events=c.execute("SELECT * FROM events WHERE entity_id=? ORDER BY date DESC, rowid DESC LIMIT 300", (eid,)).fetchall(),
+            won=c.execute("SELECT * FROM contracts WHERE winner_id=? ORDER BY date DESC", (eid,)).fetchall(),
+            bought=c.execute("SELECT * FROM contracts WHERE buyer_id=? ORDER BY date DESC LIMIT 300", (eid,)).fetchall(),
+            ring=c.execute("SELECT ri.* FROM rings r JOIN ring_info ri USING(ring_id) WHERE r.entity_id=?", (eid,)).fetchone(),
+            watched=bool(c.execute("SELECT 1 FROM watch WHERE entity_id=?", (eid,)).fetchone()),
+            cases=c.execute("SELECT * FROM cases ORDER BY id DESC").fetchall(),
+            in_cases=c.execute("SELECT c.* FROM case_items i JOIN cases c ON c.id=i.case_id WHERE i.entity_id=?", (eid,)).fetchall(),
+            years=c.execute("SELECT min(substr(since,1,4)) FROM links WHERE since != ''").fetchone()[0] or "2021",
+            refreshed=request.query_params.get("refreshed"))
+    ctx["won_total"] = sum(c["value"] or 0 for c in ctx["won"])
+    return render(request, "entity.html", **ctx)
 
+
+@app.post("/e/{eid:path}/refresh")
+def refresh(eid: str):
+    if not re.fullmatch(r"c:\d{9}|c:\d{13}", eid):
+        raise HTTPException(400, "Актуализация от ТР е възможна само за фирма с ЕИК")
+    try:
+        data = tr_portal.fetch(eid[2:])
+    except Exception as ex:  # мрежова грешка или непознат ЕИК: показваме я, не я крием
+        raise HTTPException(502, f"Порталът на Агенцията по вписванията не отговори: {ex}")
+    if data is None:
+        return RedirectResponse(f"/e/{eid}?refreshed=none", status_code=303)
+    with conn() as c:
+        added = tr_portal.apply(c, eid[2:], data)
+    return RedirectResponse(f"/e/{eid}?refreshed={added}", status_code=303)
+
+
+# ---------- път, флагове, обръчи, поръчки, ПЕП, офшорни ----------
 
 @app.get("/path", response_class=HTMLResponse)
-def path_page(request: Request, a: str = "", b: str = "", date: str = ""):
-    d, steps, elements, searched = parse_date(date), None, [], bool(a and b)
+def path_page(request: Request, a: str = "", b: str = "", date: str = "", groups: str = ""):
+    d, gs = parse_date(date), parse_groups(groups)
+    steps, elements, searched = None, [], bool(a and b)
     if searched:
         with conn() as c:
-            res = graph.shortest_path(c, resolve(a), resolve(b), d)
+            res = graph.shortest_path(c, resolve(c, a), resolve(c, b), d, gs)
             if res:
                 nodes, links = res
                 ents = graph.entities(c, nodes)
                 steps = [(ents[n], links[i] if i < len(links) else None) for i, n in enumerate(nodes)]
-                elements = to_cy(ents, links, highlight={nodes[0], nodes[-1]})
-    return tpl.TemplateResponse(request, "path.html", {"a": a, "b": b, "date": d or "", "steps": steps,
-                                                       "elements": elements, "searched": searched})
+                elements = graph.to_cy(ents, links, highlight={nodes[0], nodes[-1]})
+    via_match = any(link and link["role"].startswith("≈") for _, link in steps or [])
+    return render(request, "path.html", a=a, b=b, date=d or "", groups=gs, steps=steps, elements=elements,
+                  searched=searched, via_match=via_match)
 
+
+@app.get("/flags", response_class=HTMLResponse)
+def flags_page(request: Request, code: str = ""):
+    with conn() as c:
+        counts = c.execute("SELECT code, count(*) n FROM flags GROUP BY code ORDER BY n DESC").fetchall()
+        sql = """SELECT e.id, e.name, e.kind, sum(f.weight) score, group_concat(f.code, ',') codes,
+                        group_concat(f.detail, ' · ') details FROM flags f JOIN entities e ON e.id = f.entity_id"""
+        args = []
+        if code:
+            sql += " WHERE f.entity_id IN (SELECT entity_id FROM flags WHERE code=?)"
+            args.append(code)
+        rows = c.execute(sql + " GROUP BY e.id ORDER BY score DESC LIMIT 500", args).fetchall()
+    return render(request, "flags.html", counts=counts, rows=rows, code=code)
+
+
+@app.get("/rings", response_class=HTMLResponse)
+def rings_page(request: Request):
+    with conn() as c:
+        rings = c.execute("SELECT * FROM ring_info ORDER BY ring_id LIMIT 300").fetchall()
+    return render(request, "rings.html", rings=rings)
+
+
+@app.get("/rings/{rid}", response_class=HTMLResponse)
+def ring_page(request: Request, rid: int):
+    with conn() as c:
+        info = c.execute("SELECT * FROM ring_info WHERE ring_id=?", (rid,)).fetchone()
+        if not info:
+            raise HTTPException(404, "Няма такъв обръч")
+        ids = [r[0] for r in c.execute("SELECT entity_id FROM rings WHERE ring_id=?", (rid,))]
+        ents = graph.entities(c, ids)
+        edges = [r for r in graph.links_of(c, ids, groups=("mgmt", "own", "contract"))
+                 if r["src"] in ents and r["dst"] in ents and r["until"] is None]
+        members = sorted(ents.values(), key=lambda e: (-e["score"], e["kind"], e["name"]))
+    return render(request, "ring.html", info=info, members=members, elements=graph.to_cy(ents, edges))
+
+
+@app.get("/contracts", response_class=HTMLResponse)
+def contracts_page(request: Request, q: str = "", single: bool = False, flagged: bool = False,
+                   min_value: float = 0, page: int = Query(1, ge=1)):
+    sql, args = "SELECT c.*, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=c.winner_id) score FROM contracts c WHERE 1", []
+    if q:
+        sql += " AND (c.buyer_name LIKE ? OR c.winner_name LIKE ? OR c.title LIKE ? OR c.winner_id = ?)"
+        args += [f"%{q}%"] * 3 + ["c:" + q.strip()]
+    if single:
+        sql += " AND c.bids = 1"
+    if flagged:
+        sql += " AND c.winner_id IN (SELECT entity_id FROM flags)"
+    if min_value:
+        sql += " AND c.value >= ?"
+        args.append(min_value)
+    with conn() as c:
+        total = c.execute(f"SELECT count(*), coalesce(sum(value),0) FROM ({sql})", args).fetchone()
+        rows = c.execute(sql + " ORDER BY c.value DESC LIMIT 100 OFFSET ?", args + [(page - 1) * 100]).fetchall()
+    return render(request, "contracts.html", rows=rows, total=total, q=q, single=single, flagged=flagged,
+                  min_value=min_value, page=page)
+
+
+@app.get("/peps", response_class=HTMLResponse)
+def peps_page(request: Request, q: str = ""):
+    with conn() as c:
+        rows = c.execute("""SELECT e.id, e.name, t.tag, t.detail,
+                              (SELECT group_concat(m.dst) FROM links m WHERE m.src = e.id AND m.role LIKE '≈%') matches,
+                              (SELECT count(DISTINCT l.dst) FROM links m JOIN links l ON l.src = m.dst AND l.until IS NULL
+                               WHERE m.src = e.id AND m.role LIKE '≈%') companies
+                            FROM tags t JOIN entities e ON e.id = t.entity_id
+                            WHERE t.tag IN ('ПЕП', 'списък за финансиране на тероризма') AND e.name_norm LIKE ?
+                            ORDER BY companies DESC, e.name LIMIT 1000""", (f"%{db.norm(q)}%",)).fetchall()
+    return render(request, "peps.html", rows=rows, q=q)
+
+
+@app.get("/offshore", response_class=HTMLResponse)
+def offshore_page(request: Request):
+    with conn() as c:
+        tr = c.execute("""SELECT e.id, e.name, group_concat(DISTINCT f.detail) detail FROM flags f
+                          JOIN entities e ON e.id = f.entity_id WHERE f.code = 'offshore' GROUP BY e.id LIMIT 500""").fetchall()
+        icij = c.execute("""SELECT e.id, e.name, e.kind, e.country, t.detail,
+                              (SELECT group_concat(m.dst) FROM links m WHERE m.src = e.id AND m.role LIKE '≈%') matches
+                            FROM entities e JOIN tags t ON t.entity_id = e.id AND t.tag = 'Offshore Leaks'
+                            WHERE e.country LIKE '%Bulgaria%' ORDER BY matches IS NULL, e.name LIMIT 1000""").fetchall()
+    return render(request, "offshore.html", tr=tr, icij=icij)
+
+
+# ---------- наблюдение ----------
+
+@app.post("/watch/{eid:path}")
+def watch_toggle(request: Request, eid: str):
+    with conn() as c:
+        if c.execute("DELETE FROM watch WHERE entity_id=?", (eid,)).rowcount == 0:
+            c.execute("INSERT INTO watch VALUES(?, ?, ?)", (eid, now(), now()))
+        c.commit()
+    return back(request, f"/e/{eid}")
+
+
+@app.get("/watch", response_class=HTMLResponse)
+def watch_page(request: Request):
+    with conn() as c:
+        items = c.execute("""SELECT w.*, e.name, e.kind, (SELECT count(*) FROM events ev WHERE ev.entity_id = w.entity_id
+                               AND ev.date > substr(coalesce(w.seen,''),1,10)) new FROM watch w JOIN entities e ON e.id = w.entity_id
+                             ORDER BY new DESC, e.name""").fetchall()
+        events = c.execute("""SELECT ev.*, e.name, ev.date > substr(coalesce(w.seen,''),1,10) is_new FROM events ev
+                              JOIN watch w ON w.entity_id = ev.entity_id JOIN entities e ON e.id = ev.entity_id
+                              ORDER BY ev.date DESC LIMIT 300""").fetchall()
+        c.execute("UPDATE watch SET seen=?", (now(),))
+        c.commit()
+    return render(request, "watch.html", items=items, events=events)
+
+
+# ---------- казуси ----------
+
+@app.get("/cases", response_class=HTMLResponse)
+def cases_page(request: Request):
+    with conn() as c:
+        cases = c.execute("""SELECT c.*, (SELECT count(*) FROM case_items i WHERE i.case_id=c.id) n
+                             FROM cases c ORDER BY id DESC""").fetchall()
+    return render(request, "cases.html", cases=cases)
+
+
+@app.post("/cases")
+def case_create(title: str = Form(..., min_length=1, max_length=200), description: str = Form("", max_length=5000),
+                entity_id: str = Form("")):
+    with conn() as c:
+        cid = c.execute("INSERT INTO cases(title, description, created) VALUES(?, ?, ?)", (title, description, now())).lastrowid
+        if entity_id:
+            c.execute("INSERT OR IGNORE INTO case_items VALUES(?, ?, '', ?)", (cid, entity_id, now()))
+        c.commit()
+    return RedirectResponse(f"/cases/{cid}", status_code=303)
+
+
+def load_case(c, cid):
+    case = c.execute("SELECT * FROM cases WHERE id=?", (cid,)).fetchone()
+    if not case:
+        raise HTTPException(404, "Няма такъв казус")
+    items = c.execute("""SELECT i.*, e.name, e.kind, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=e.id) score
+                         FROM case_items i JOIN entities e ON e.id = i.entity_id WHERE case_id=? ORDER BY i.added""", (cid,)).fetchall()
+    notes = c.execute("SELECT * FROM case_notes WHERE case_id=? ORDER BY id DESC", (cid,)).fetchall()
+    docs = c.execute("SELECT id, filename, uploaded FROM docs WHERE case_id=? ORDER BY id DESC", (cid,)).fetchall()
+    return case, items, notes, docs
+
+
+@app.get("/cases/{cid}", response_class=HTMLResponse)
+def case_page(request: Request, cid: int, date: str = ""):
+    with conn() as c:
+        case, items, notes, docs = load_case(c, cid)
+        ids = [i["entity_id"] for i in items]
+        ents, links, missing = graph.connect_all(c, ids, parse_date(date)) if len(ids) > 1 else (graph.entities(c, ids), [], [])
+        names = {i: e["name"] for i, e in ents.items()}
+    return render(request, "case.html", case=case, items=items, notes=notes, docs=docs, date=date or "",
+                  elements=graph.to_cy(ents, links, highlight=set(ids)), missing=[(names.get(a, a), names.get(b, b)) for a, b in missing])
+
+
+@app.post("/cases/{cid}/add")
+def case_add(request: Request, cid: int, entity_id: str = Form(...), note: str = Form("", max_length=2000)):
+    with conn() as c:
+        load_case(c, cid)
+        eid = resolve(c, entity_id)
+        if not c.execute("SELECT 1 FROM entities WHERE id=?", (eid,)).fetchone():
+            raise HTTPException(404, "Няма такъв обект")
+        c.execute("INSERT OR REPLACE INTO case_items VALUES(?, ?, ?, ?)", (cid, eid, note, now()))
+        c.commit()
+    return back(request, f"/cases/{cid}")
+
+
+@app.post("/cases/{cid}/remove")
+def case_remove(cid: int, entity_id: str = Form(...)):
+    with conn() as c:
+        c.execute("DELETE FROM case_items WHERE case_id=? AND entity_id=?", (cid, entity_id))
+        c.commit()
+    return RedirectResponse(f"/cases/{cid}", status_code=303)
+
+
+@app.post("/cases/{cid}/note")
+def case_note(cid: int, text: str = Form(..., min_length=1, max_length=20000)):
+    with conn() as c:
+        load_case(c, cid)
+        c.execute("INSERT INTO case_notes(case_id, created, text) VALUES(?, ?, ?)", (cid, now(), text))
+        c.commit()
+    return RedirectResponse(f"/cases/{cid}", status_code=303)
+
+
+@app.get("/cases/{cid}/export.json")
+def case_export(cid: int):
+    with conn() as c:
+        case, items, notes, docs = load_case(c, cid)
+        ids = [i["entity_id"] for i in items]
+        ents, links, missing = graph.connect_all(c, ids)
+        out = {"case": dict(case), "entities": [dict(e) for e in ents.values()], "items": [dict(i) for i in items],
+               "links": [dict(r) for r in links], "notes": [dict(n) for n in notes],
+               "exported": now(), "disclaimer": "Съвпаденията по име (≈) не са доказана самоличност."}
+    return JSONResponse(out, headers={"Content-Disposition": f'attachment; filename="case-{cid}.json"'})
+
+
+# ---------- документи ----------
+
+def extract_text(name, data):
+    if name.lower().endswith(".pdf"):
+        from pypdf import PdfReader
+        return "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(data)).pages)
+    return data.decode("utf-8", "replace")
+
+
+def find_entities(c, text):
+    """ЕИК в текста и имена на известни фирми/лица (поредици от 2-4 думи с главни букви)."""
+    hits = {}
+    for uic in set(re.findall(r"\b(\d{9}|\d{13})\b", text)):
+        r = c.execute("SELECT id FROM entities WHERE id=?", ("c:" + uic,)).fetchone()
+        if r:
+            hits[r["id"]] = f"ЕИК {uic}"
+    words = r"[А-ЯЁЪЬЮЯA-Z][А-Яа-яЁёЪъЬьЮюЯяA-Za-z\-]+"
+    for m in set(re.findall(rf"(?:{words}\s+){{1,3}}{words}", text)):
+        for r in c.execute("SELECT id FROM entities WHERE name_norm=? LIMIT 5", (db.norm(m),)):
+            hits.setdefault(r["id"], m)
+    return hits
+
+
+@app.get("/docs", response_class=HTMLResponse)
+def docs_page(request: Request):
+    with conn() as c:
+        docs = c.execute("""SELECT d.id, d.filename, d.uploaded, d.case_id, (SELECT count(*) FROM doc_hits h WHERE h.doc_id=d.id) n
+                            FROM docs d ORDER BY id DESC""").fetchall()
+        cases = c.execute("SELECT * FROM cases ORDER BY id DESC").fetchall()
+    return render(request, "docs.html", docs=docs, cases=cases)
+
+
+@app.post("/docs")
+async def docs_upload(file: UploadFile = File(...), case_id: str = Form("")):
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "Файлът е над 20 MB")
+    if not (file.filename or "").lower().endswith((".pdf", ".txt", ".csv", ".html", ".htm", ".md")):
+        raise HTTPException(400, "Поддържат се PDF и текстови файлове")
+    try:
+        text = extract_text(file.filename, data)
+    except Exception as ex:
+        raise HTTPException(400, f"Файлът не може да се прочете: {ex}")
+    with conn() as c:
+        cid = int(case_id) if case_id.isdigit() else None
+        did = c.execute("INSERT INTO docs(case_id, filename, uploaded, text) VALUES(?, ?, ?, ?)",
+                        (cid, file.filename, now(), text)).lastrowid
+        hits = find_entities(c, text)
+        c.executemany("INSERT INTO doc_hits VALUES(?, ?, ?)", [(did, e, m) for e, m in hits.items()])
+        if cid:
+            c.executemany("INSERT OR IGNORE INTO case_items VALUES(?, ?, ?, ?)",
+                          [(cid, e, f"от документ {file.filename}", now()) for e in hits])
+        c.commit()
+    return RedirectResponse(f"/docs/{did}", status_code=303)
+
+
+@app.get("/docs/{did}", response_class=HTMLResponse)
+def doc_page(request: Request, did: int):
+    with conn() as c:
+        doc = c.execute("SELECT * FROM docs WHERE id=?", (did,)).fetchone()
+        if not doc:
+            raise HTTPException(404, "Няма такъв документ")
+        hits = c.execute("""SELECT h.*, e.name, e.kind, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=e.id) score
+                            FROM doc_hits h JOIN entities e ON e.id = h.entity_id WHERE doc_id=? ORDER BY score DESC""", (did,)).fetchall()
+    return render(request, "doc.html", doc=doc, hits=hits)
+
+
+# ---------- източници ----------
+
+@app.get("/sources", response_class=HTMLResponse)
+def sources_page(request: Request):
+    with conn() as c:
+        meta = db.get_meta(c)
+        counts = {r["s"]: r["n"] for r in c.execute(
+            "SELECT substr(source, 1, instr(source || ' ', ' ') - 1) s, count(*) n FROM links GROUP BY s")}
+    return render(request, "sources.html", meta=meta, counts=counts,
+                  tr_files=len([x for x in (meta.get("tr_imported") or "").split(",") if x]))
+
+
+# ---------- API ----------
 
 @app.get("/api/search")
 def api_search(q: str = ""):
     with conn() as c:
-        return [{"id": r["id"], "name": r["name"], "kind": r["kind"]} for r in db.search(c, q, 15)]
+        return [{"id": r["id"], "name": r["name"], "kind": r["kind"], "score": r["score"]} for r in db.search(c, q, 15)]
 
 
 @app.get("/api/graph/{eid:path}")
-def api_graph(eid: str, depth: int = Query(1, ge=1, le=3), date: str = ""):
+def api_graph(eid: str, depth: int = Query(1, ge=1, le=3), date: str = "", groups: str = ""):
     with conn() as c:
-        ents, edges = graph.subgraph(c, eid, depth, parse_date(date))
-    return {"elements": to_cy(ents, edges, highlight={eid})}
+        ents, edges, truncated = graph.subgraph(c, eid, depth, parse_date(date), parse_groups(groups))
+    return {"elements": graph.to_cy(ents, edges, highlight={eid}), "truncated": truncated}
+
+
+@app.get("/api/entity/{eid:path}")
+def api_entity(eid: str):
+    with conn() as c:
+        e = graph.entities(c, [eid]).get(eid)
+        if not e:
+            raise HTTPException(404, "Няма такъв обект")
+        flags = [dict(r) for r in c.execute("SELECT code, detail, weight FROM flags WHERE entity_id=?", (eid,))]
+        n = c.execute("SELECT count(*) FROM links WHERE src=? OR dst=?", (eid, eid)).fetchone()[0]
+    return {**{k: e[k] for k in e.keys()}, "flags": flags, "links": n}

@@ -1,42 +1,110 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "_m.html" as m %}
 {% block title %}{{ e.name }} · bulgaria_osint{% endblock %}
 {% block body %}
-<h1><span class="tag {{ e.kind }}">{{ 'фирма' if e.kind == 'company' else 'лице' }}</span> {{ e.name }}</h1>
+<header class="profile">
+  <div>
+    <p class="crumbs">{{ m.kind(e.kind) }} {{ m.uic(e.id) }} {% if e.legal_form %}<span class="muted">{{ e.legal_form }}</span>{% endif %}</p>
+    <h1>{{ e.name }} {{ m.risk(e.score) }}</h1>
+    <p class="chips">
+      {% for t in tags %}<span class="chip t-{{ t.tag | replace(' ', '-') }}" title="{{ t.source }}">{{ t.tag }}{% if t.detail %}: {{ t.detail }}{% endif %}</span>{% endfor %}
+      {% for f in flags %}<span class="chip f-{{ f.code }}" title="{{ f.detail }}">⚑ {{ FLAG_NAMES.get(f.code, f.code) }}</span>{% endfor %}
+    </p>
+  </div>
+  <div class="actions">
+    <form method="post" action="/watch/{{ e.id | urlencode }}"><button class="{{ 'on' if watched else 'ghost' }}">{{ '◉ Наблюдава се' if watched else '◎ Наблюдавай' }}</button></form>
+    {% if e.id.startswith('c:') %}<form method="post" action="/e/{{ e.id | urlencode }}/refresh"><button class="ghost" title="Зарежда актуалното състояние на тази фирма от портала на Агенцията по вписванията">⟳ Актуално от ТР</button></form>{% endif %}
+    <a class="btn ghost" href="/path?a={{ e.id | urlencode }}">⇢ Път от тук</a>
+    <details class="drop"><summary class="btn ghost">▤ В казус</summary>
+      <div class="drop-body">
+        {% for c in cases %}<form method="post" action="/cases/{{ c.id }}/add"><input type="hidden" name="entity_id" value="{{ e.id }}"><button class="link">{{ c.title }}</button></form>{% endfor %}
+        <form method="post" action="/cases"><input type="hidden" name="entity_id" value="{{ e.id }}"><input name="title" placeholder="Нов казус…" required aria-label="Заглавие на нов казус"><button>+</button></form>
+      </div>
+    </details>
+  </div>
+</header>
+
+{% if refreshed == 'none' %}<p class="note">Този ЕИК не е вписан в Търговския регистър. Общини, болници, училища и други държавни организации са само в регистър БУЛСТАТ.</p>
+{% elif refreshed is not none %}<p class="note ok">Заредено актуалното състояние от ТР: {{ refreshed }} нови връзки.</p>{% endif %}
+{% if refreshed is none and e.kind == 'company' and e.id.startswith('c:') and not rows | selectattr('dst', 'equalto', e.id) | rejectattr('role', 'equalto', 'изпълнител по поръчка') | list %}
+<p class="note">Изтеглените дневни файлове нямат собственици и управители за тази фирма (данните на data.egov.bg са само за промени от 2021 г.). Натиснете <b>⟳ Актуално от ТР</b>, за да ги заредите.</p>{% endif %}
+
 <dl class="facts">
-  {% if e.kind == 'company' %}<dt>ЕИК</dt><dd class="mono">{{ e.id[2:] }}</dd>{% endif %}
-  {% if e.legal_form %}<dt>Правна форма</dt><dd>{{ e.legal_form }}</dd>{% endif %}
   {% if e.address %}<dt>Седалище</dt><dd>{{ e.address }}</dd>{% endif %}
-  <dt>Източник</dt><dd class="mono">{{ e.source }}</dd>
-  {% if e.kind == 'person' and '@' in e.id %}<dt>Внимание</dt><dd>Лице без идентификатор: възможни са съименници.</dd>{% endif %}
+  {% if e.country %}<dt>Държава</dt><dd>{{ e.country }}</dd>{% endif %}
+  {% if e.capital %}<dt>Капитал</dt><dd>{{ e.capital }}</dd>{% endif %}
+  {% if e.registered %}<dt>Вписана</dt><dd class="mono">{{ e.registered }}</dd>{% endif %}
+  {% if ring %}<dt>Обръч</dt><dd><a href="/rings/{{ ring.ring_id }}">#{{ ring.ring_id }} около {{ ring.label }}</a> · {{ ring.companies }} фирми</dd>{% endif %}
+  {% if in_cases %}<dt>Казуси</dt><dd>{% for c in in_cases %}<a href="/cases/{{ c.id }}">{{ c.title }}</a>{{ ', ' if not loop.last }}{% endfor %}</dd>{% endif %}
+  <dt>Източник</dt><dd class="mono small">{{ e.source }}{% if e.updated %} · обновено {{ e.updated }}{% endif %}</dd>
+  {% if e.id.startswith('p:') and '@' in e.id %}<dt>Внимание</dt><dd>Лице без идентификатор в регистъра: възможни са съименници.</dd>{% endif %}
 </dl>
 
-<section class="panel">
-  <div class="controls">
-    <label>Към дата <input type="date" id="date" value="{{ date }}"></label>
-    <label>Дълбочина <select id="depth"><option>1</option><option selected>2</option><option>3</option></select></label>
-    <span class="muted">Празна дата = цялата история. Клик върху възел отваря профила.</span>
+<nav class="tabs" role="tablist">
+  <a href="#graph-tab" class="on">Граф</a>
+  <a href="#links-tab">Връзки <small>{{ rows | length }}</small></a>
+  <a href="#time-tab">Хронология <small>{{ events | length }}</small></a>
+  {% if won or bought %}<a href="#contracts-tab">Поръчки <small>{{ won | length + bought | length }}</small></a>{% endif %}
+  {% if flags %}<a href="#flags-tab">Флагове <small>{{ flags | length }}</small></a>{% endif %}
+</nav>
+
+<section id="graph-tab" class="tab on">
+  <div class="panel graph-panel">
+    {{ m.graph_controls(years) }}
+    <div class="graph-wrap">
+      <div id="graph" data-id="{{ e.id }}"></div>
+      <aside id="node-info" class="node-info" hidden></aside>
+    </div>
+    {{ m.legend() }}
   </div>
-  <div id="graph" data-id="{{ e.id }}"></div>
 </section>
 
-<h2>Връзки</h2>
-<table>
-  <thead><tr><th>Кой</th><th>Роля</th><th>Във фирма</th><th>От</th><th>До</th><th>Източник</th></tr></thead>
-  <tbody>
-  {% for r in rows %}
-  <tr class="{{ 'ended' if r.until }}">
-    <td><a href="/e/{{ r.src | urlencode }}">{{ r.src_name }}</a></td>
-    <td>{{ r.role }}</td>
-    <td><a href="/e/{{ r.dst | urlencode }}">{{ r.dst_name }}</a></td>
-    <td class="mono">{{ r.since or '?' }}</td>
-    <td class="mono">{{ r.until or 'действаща' }}</td>
-    <td class="mono muted">{{ r.source }}</td>
-  </tr>
-  {% else %}<tr><td colspan="6">Няма връзки.</td></tr>{% endfor %}
-  </tbody>
-</table>
+<section id="links-tab" class="tab">
+  <table class="tbl">
+    <thead><tr><th>Кой</th><th>Роля</th><th>Къде</th><th>От</th><th>До</th><th>Бележка</th><th>Източник</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr class="{{ 'ended' if r.until }} g-{{ group(r.role) }}">
+      <td>{{ m.ent(r.src, r.src_name, r.src_kind) }}</td><td>{{ r.role }}</td><td>{{ m.ent(r.dst, r.dst_name, r.dst_kind) }}</td>
+      <td class="mono">{{ r.since or '?' }}</td><td class="mono">{{ r.until or 'действаща' }}</td>
+      <td class="small">{{ r.note or '' }}</td><td class="mono muted small">{{ r.source }}</td>
+    </tr>
+    {% else %}<tr><td colspan="7">Няма връзки.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section id="time-tab" class="tab">
+  <ul class="feed timeline">
+    {% for ev in events %}<li><time>{{ ev.date }}</time> <span class="ev {{ ev.kind }}">{{ ev.kind }}</span> {{ ev.text }} <span class="muted small mono">{{ ev.source }}</span></li>
+    {% else %}<li class="muted">Няма събития в изтеглените данни.</li>{% endfor %}
+  </ul>
+</section>
+
+{% if won or bought %}
+<section id="contracts-tab" class="tab">
+  {% if won %}<h2>Спечелени поръчки · {{ won_total | money }} €</h2>
+  <table class="tbl"><thead><tr><th>Дата</th><th>Възложител</th><th>Предмет</th><th>Оферти</th><th class="num">Стойност</th></tr></thead>
+    {% for c in won %}<tr class="{{ 'warn' if c.bids == 1 }}"><td class="mono">{{ c.date }}</td><td>{{ m.ent(c.buyer_id, c.buyer_name) }}</td>
+      <td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(110) }}</a></td><td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>{% endfor %}
+  </table>{% endif %}
+  {% if bought %}<h2>Възложени поръчки (като възложител)</h2>
+  <table class="tbl"><thead><tr><th>Дата</th><th>Изпълнител</th><th>Предмет</th><th>Оферти</th><th class="num">Стойност</th></tr></thead>
+    {% for c in bought %}<tr class="{{ 'warn' if c.bids == 1 }}"><td class="mono">{{ c.date }}</td><td>{{ m.ent(c.winner_id, c.winner_name) }}</td>
+      <td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(110) }}</a></td><td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>{% endfor %}
+  </table>{% endif %}
+</section>
+{% endif %}
+
+{% if flags %}
+<section id="flags-tab" class="tab">
+  <table class="tbl"><thead><tr><th>Флаг</th><th>Подробности</th><th class="num">Тегло</th></tr></thead>
+    {% for f in flags %}<tr><td><span class="chip f-{{ f.code }}">{{ FLAG_NAMES.get(f.code, f.code) }}</span></td><td>{{ f.detail }}</td><td class="num">{{ f.weight }}</td></tr>{% endfor %}
+  </table>
+  <p class="muted small">Флаговете са автоматичен сигнал за проверка, не доказателство за нарушение.</p>
+</section>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
-<script src="/static/graph.js?v=4"></script>
+<script src="/static/graph.js?v=5"></script>
 {% endblock %}

@@ -1,30 +1,66 @@
-"""SQLite база: обекти (фирми, лица), връзки с период на валидност и източник, търсене."""
+"""SQLite база: обекти, връзки с период и източник, поръчки, етикети, флагове, обръчи, наблюдение, казуси."""
+import re
 import sqlite3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities(
-  id TEXT PRIMARY KEY,           -- c:<ЕИК> за фирма, p:<идентификатор> за лице
-  kind TEXT NOT NULL,            -- company | person
+  id TEXT PRIMARY KEY,           -- c:<ЕИК> фирма, p:<хеш> лице, f:<име> чужда фирма, os:/icij: външни източници
+  kind TEXT NOT NULL,            -- company | person | offshore
   name TEXT NOT NULL,
+  name_norm TEXT,
   legal_form TEXT,
   address TEXT,
-  source TEXT
+  address_key TEXT,
+  country TEXT,
+  capital TEXT,
+  registered TEXT,               -- дата на вписване (ако е известна)
+  source TEXT,
+  updated TEXT
 );
+CREATE INDEX IF NOT EXISTS entities_norm ON entities(name_norm);
+CREATE INDEX IF NOT EXISTS entities_addr ON entities(address_key);
 CREATE TABLE IF NOT EXISTS links(
-  src TEXT NOT NULL,             -- лице/фирма с роля
-  dst TEXT NOT NULL,             -- фирмата
+  src TEXT NOT NULL,             -- кой
+  dst TEXT NOT NULL,             -- къде (фирмата / възложителя / съвпадението)
   role TEXT NOT NULL,
-  since TEXT NOT NULL,           -- ISO дата на вписване ('' ако е неизвестна)
+  since TEXT NOT NULL,           -- ISO дата ('' ако е неизвестна)
   until TEXT,                    -- ISO дата на заличаване, NULL = действаща
-  source TEXT NOT NULL,          -- откъде е фактът
+  source TEXT NOT NULL,
+  field TEXT,                    -- FieldIdent от ТР (за заличаване на цяло поле)
+  note TEXT,
   PRIMARY KEY(src, dst, role, since)
 );
 CREATE INDEX IF NOT EXISTS links_dst ON links(dst);
+CREATE TABLE IF NOT EXISTS tags(
+  entity_id TEXT NOT NULL, tag TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', source TEXT,
+  PRIMARY KEY(entity_id, tag, detail)
+);
+CREATE TABLE IF NOT EXISTS contracts(
+  id TEXT PRIMARY KEY, notice TEXT, buyer_id TEXT, buyer_name TEXT, winner_id TEXT, winner_name TEXT,
+  value REAL, currency TEXT, date TEXT, procedure TEXT, bids INTEGER, cpv TEXT, title TEXT, url TEXT
+);
+CREATE INDEX IF NOT EXISTS contracts_winner ON contracts(winner_id);
+CREATE INDEX IF NOT EXISTS contracts_buyer ON contracts(buyer_id);
+CREATE TABLE IF NOT EXISTS events(entity_id TEXT, date TEXT, kind TEXT, text TEXT, source TEXT);
+CREATE INDEX IF NOT EXISTS events_entity ON events(entity_id, date);
+CREATE TABLE IF NOT EXISTS flags(entity_id TEXT, code TEXT, detail TEXT, weight INTEGER);
+CREATE INDEX IF NOT EXISTS flags_entity ON flags(entity_id);
+CREATE TABLE IF NOT EXISTS rings(ring_id INTEGER, entity_id TEXT);
+CREATE TABLE IF NOT EXISTS ring_info(ring_id INTEGER PRIMARY KEY, label TEXT, companies INTEGER, persons INTEGER,
+  score INTEGER, contracts_value REAL);
+CREATE TABLE IF NOT EXISTS watch(entity_id TEXT PRIMARY KEY, added TEXT, seen TEXT);
+CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT, created TEXT);
+CREATE TABLE IF NOT EXISTS case_items(case_id INTEGER, entity_id TEXT, note TEXT, added TEXT, PRIMARY KEY(case_id, entity_id));
+CREATE TABLE IF NOT EXISTS case_notes(id INTEGER PRIMARY KEY, case_id INTEGER, created TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, case_id INTEGER, filename TEXT, uploaded TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS doc_hits(doc_id INTEGER, entity_id TEXT, match TEXT);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, text, tokenize='trigram');
 """
 
 _LAT = dict(zip("абвгдежзийклмнопрстуфхцчшщъьюя",
                 "a b v g d e zh z i y k l m n o p r s t u f h ts ch sh sht a y yu ya".split()))
+_PUNCT = re.compile(r"[\"'„“”«»`.,;:()\-–—/\\]+")
 
 
 def translit(s):
@@ -32,16 +68,38 @@ def translit(s):
     return "".join(_LAT.get(ch, ch) for ch in (s or "").lower())
 
 
+def norm(s):
+    """Нормализирано име за сравнение: малки букви, без кавички и пунктуация, единични интервали."""
+    return " ".join(_PUNCT.sub(" ", (s or "").lower()).split())
+
+
+LEGAL_SUFFIXES = {"еоод", "оод", "ад", "еад", "ет", "дззд", "кд", "сд", "кда", "ltd", "llc", "gmbh", "sa", "srl", "spa"}
+
+
+def core_name(s):
+    """Име без правната форма: „СОФАРМА ТРЕЙДИНГ АД“ и „СОФАРМА ТРЕЙДИНГ“ съвпадат."""
+    return " ".join(w for w in norm(s).split() if w not in LEGAL_SUFFIXES)
+
+
 def search_text(name):
-    return f"{(name or '').lower()} {translit(name)}"
+    return f"{norm(name)} {translit(norm(name))}"
 
 
 def connect(path):
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.create_function("search_text", 1, search_text, deterministic=True)
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
     return conn
+
+
+def set_meta(conn, key, value):
+    conn.execute("INSERT INTO meta VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def get_meta(conn):
+    return {r["key"]: r["value"] for r in conn.execute("SELECT * FROM meta")}
 
 
 def reindex(conn):
@@ -50,13 +108,28 @@ def reindex(conn):
     conn.commit()
 
 
-def search(conn, q, limit=50):
-    q = q.strip().lower()
+def upsert_entity(conn, eid, kind, name, source, **extra):
+    """Създава обект или допълва липсващите полета, без да презаписва известни стойности с празни."""
+    cols = ["legal_form", "address", "address_key", "country", "capital", "registered"]
+    vals = [extra.get(c) for c in cols]
+    conn.execute(
+        f"""INSERT INTO entities(id, kind, name, name_norm, source, {', '.join(cols)}) VALUES(?, ?, ?, ?, ?, {', '.join('?' * len(cols))})
+            ON CONFLICT(id) DO UPDATE SET {', '.join(f'{c}=coalesce(excluded.{c}, {c})' for c in cols)}""",
+        [eid, kind, name, norm(name), source, *vals])
+
+
+def search(conn, q, limit=50, kind=None):
+    q = q.strip()
     if q.isdigit():
         return conn.execute("SELECT * FROM entities WHERE id = ?", ("c:" + q,)).fetchall()
+    q = norm(q)
     if len(q) < 3:  # trigram индексът не търси по-къси низове
         return []
     phrase = '"' + q.replace('"', '""') + '"'
-    return conn.execute(
-        "SELECT e.* FROM search s JOIN entities e ON e.id = s.id WHERE s.text MATCH ? LIMIT ?",
-        (phrase, limit)).fetchall()
+    sql = """SELECT e.*, (SELECT coalesce(sum(weight), 0) FROM flags f WHERE f.entity_id = e.id) score
+             FROM search s JOIN entities e ON e.id = s.id WHERE s.text MATCH ?"""
+    args = [phrase]
+    if kind:
+        sql += " AND e.kind = ?"
+        args.append(kind)
+    return conn.execute(sql + " ORDER BY score DESC LIMIT ?", args + [limit]).fetchall()

@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Политически лица · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Политически експонирани лица</h1>
+<p class="muted">Народни представители и магистрати (OpenSanctions, CC BY-NC) и национален списък за финансиране на тероризма.
+  Връзката с ТР е <b>съвпадение по пълно име</b> (до 3 кандидата): проверете самоличността преди публикуване.</p>
+<form class="big-search" action="/peps"><input name="q" value="{{ q }}" placeholder="Филтър по име" aria-label="Филтър по име"><button>Филтрирай</button></form>
+<table class="tbl">
+  <thead><tr><th>Лице</th><th>Категория</th><th>Съвпадения в ТР</th><th class="num">Фирми</th></tr></thead>
+  {% for r in rows %}
+  <tr><td>{{ m.ent(r.id, r.name, 'person') }}</td><td class="small">{{ r.tag }}: {{ r.detail }}</td>
+    <td>{% for mid in (r.matches or '').split(',') if mid %}<a class="chip" href="/e/{{ mid | urlencode }}">≈ профил {{ loop.index }}</a>{% endfor %}</td>
+    <td class="num">{{ r.companies or '' }}</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}
