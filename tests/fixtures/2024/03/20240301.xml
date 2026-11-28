@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Измислени данни: заличаване на управителя на АЛФА ТЕСТ. -->
+<Message><Body><Deeds>
+  <Deed UIC="111111111" CompanyName="АЛФА ТЕСТ" LegalForm="ЕООД">
+    <SubDeed SubUICType="MainCircumstances">
+      <Managers><Manager FieldEntryDate="2024-03-01T00:00:00" FieldOperation="Erase"><Person><Name>ИВАН ТЕСТОВ</Name><Indent>hashA</Indent><IndentType>EGN</IndentType></Person></Manager></Managers>
+    </SubDeed>
+  </Deed>
+</Deeds></Body></Message>

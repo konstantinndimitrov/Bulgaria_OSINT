@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ e.name }} · bulgaria_osint{% endblock %}
+{% block body %}
+<h1><span class="tag {{ e.kind }}">{{ 'фирма' if e.kind == 'company' else 'лице' }}</span> {{ e.name }}</h1>
+<dl class="facts">
+  {% if e.kind == 'company' %}<dt>ЕИК</dt><dd class="mono">{{ e.id[2:] }}</dd>{% endif %}
+  {% if e.legal_form %}<dt>Правна форма</dt><dd>{{ e.legal_form }}</dd>{% endif %}
+  {% if e.address %}<dt>Седалище</dt><dd>{{ e.address }}</dd>{% endif %}
+  <dt>Източник</dt><dd class="mono">{{ e.source }}</dd>
+  {% if e.kind == 'person' and '@' in e.id %}<dt>Внимание</dt><dd>Лице без идентификатор: възможни са съименници.</dd>{% endif %}
+</dl>
+
+<section class="panel">
+  <div class="controls">
+    <label>Към дата <input type="date" id="date" value="{{ date }}"></label>
+    <label>Дълбочина <select id="depth"><option>1</option><option selected>2</option><option>3</option></select></label>
+    <span class="muted">Празна дата = цялата история. Клик върху възел отваря профила.</span>
+  </div>
+  <div id="graph" data-id="{{ e.id }}"></div>
+</section>
+
+<h2>Връзки</h2>
+<table>
+  <thead><tr><th>Кой</th><th>Роля</th><th>Във фирма</th><th>От</th><th>До</th><th>Източник</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr class="{{ 'ended' if r.until }}">
+    <td><a href="/e/{{ r.src | urlencode }}">{{ r.src_name }}</a></td>
+    <td>{{ r.role }}</td>
+    <td><a href="/e/{{ r.dst | urlencode }}">{{ r.dst_name }}</a></td>
+    <td class="mono">{{ r.since or '?' }}</td>
+    <td class="mono">{{ r.until or 'действаща' }}</td>
+    <td class="mono muted">{{ r.source }}</td>
+  </tr>
+  {% else %}<tr><td colspan="6">Няма връзки.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script src="/static/graph.js?v=4"></script>
+{% endblock %}

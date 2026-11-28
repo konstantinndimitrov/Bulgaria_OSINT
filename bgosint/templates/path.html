@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Път X → Y · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Как са свързани?</h1>
+<form class="search" action="/path">
+  <div class="row">
+    <input name="a" value="{{ a }}" list="hits" placeholder="Обект A: име или ЕИК" required>
+    <input name="b" value="{{ b }}" list="hits" placeholder="Обект B: име или ЕИК" required>
+    <input type="date" name="date" value="{{ date }}" title="Празно = цялата история">
+    <button>Намери път</button>
+  </div>
+  <datalist id="hits"></datalist>
+</form>
+<p class="muted">Пишете име и изберете от списъка. Най-кратък път до 6 стъпки.</p>
+
+{% if steps %}
+<ol class="chain">
+  {% for node, link in steps %}
+  <li><span class="tag {{ node.kind }}">{{ 'фирма' if node.kind == 'company' else 'лице' }}</span>
+    <a href="/e/{{ node.id | urlencode }}">{{ node.name }}</a>
+    {% if link %}<div class="hop">↓ {{ link.role }} · {{ link.since or '?' }} – {{ link.until or 'действаща' }} · <span class="mono">{{ link.source }}</span></div>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+<div id="graph"></div>
+<script type="application/json" id="path-data">{{ elements | tojson }}</script>
+{% elif searched %}
+<p>Не е намерен път между двата обекта{% if date %} към {{ date }}{% endif %}.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script src="/static/graph.js?v=4"></script>
+{% endblock %}

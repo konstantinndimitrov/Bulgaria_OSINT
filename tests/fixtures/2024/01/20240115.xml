@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Измислени данни за тестове. -->
+<Message><Body><Deeds>
+  <Deed UIC="111111111" CompanyName="АЛФА ТЕСТ" LegalForm="ЕООД">
+    <SubDeed SubUICType="MainCircumstances">
+      <Seat FieldEntryDate="2024-01-15T00:00:00"><Address><Settlement>София</Settlement><Street>ул. Тестова</Street><StreetNumber>1</StreetNumber></Address></Seat>
+      <Managers><Manager FieldEntryDate="2024-01-15T00:00:00"><Person><Name>ИВАН ТЕСТОВ</Name><Indent>hashA</Indent><IndentType>EGN</IndentType></Person></Manager></Managers>
+      <SoleCapitalOwner FieldEntryDate="2024-01-15T00:00:00"><Subject><Name>БЕТА ХОЛДИНГ</Name><Indent>222222222</Indent></Subject></SoleCapitalOwner>
+    </SubDeed>
+  </Deed>
+  <Deed UIC="222222222" CompanyName="БЕТА ХОЛДИНГ" LegalForm="АД">
+    <SubDeed SubUICType="MainCircumstances">
+      <BoardOfDirectorsMember FieldEntryDate="2024-01-15T00:00:00"><Person><Name>ПЕТЪР ПРИМЕРОВ</Name><Indent>hashB</Indent><IndentType>EGN</IndentType></Person></BoardOfDirectorsMember>
+      <Partners><Partner><Person><Name>МАРИЯ БЕЗИДЕНТИФИКАТОРОВА</Name></Person></Partner></Partners>
+    </SubDeed>
+  </Deed>
+</Deeds></Body></Message>
