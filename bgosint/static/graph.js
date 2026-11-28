@@ -1,10 +1,10 @@
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const KIND = { company: "фирма", person: "лице", offshore: "офшор" };
+const KIND = { company: "фирма", person: "лице", offshore: "офшор", party: "партия" };
 
 function style() {
-  const g = { own: css("--own"), mgmt: css("--mgmt"), contract: css("--contract"), match: css("--match"), debt: css("--debt") };
+  const g = { own: css("--own"), mgmt: css("--mgmt"), contract: css("--contract"), match: css("--match"), debt: css("--debt"), donation: css("--donation") };
   return [
     { selector: "node", style: {
       label: "data(label)", color: css("--text"), "font-size": 11, "font-family": "IBM Plex Sans, sans-serif",
@@ -12,6 +12,7 @@ function style() {
       "text-outline-color": css("--bg"), "text-outline-width": 2, width: 20, height: 20, "background-color": css("--person") } },
     { selector: "node[kind = 'company']", style: { shape: "round-rectangle", "background-color": css("--company"), width: 24, height: 18 } },
     { selector: "node[kind = 'offshore']", style: { shape: "diamond", "background-color": css("--offshore"), width: 24, height: 24 } },
+    { selector: "node[kind = 'party']", style: { shape: "hexagon", "background-color": css("--party"), width: 28, height: 28 } },
     { selector: "node[tags *= 'ПЕП']", style: { "background-color": css("--pep"), shape: "star", width: 28, height: 28 } },
     { selector: "node[score >= 4]", style: { "border-width": 3, "border-color": css("--danger") } },
     { selector: "node[?hl]", style: { "border-width": 4, "border-color": css("--accent"), width: 32, height: 32, "font-weight": 600, "font-size": 13 } },

@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Дарения за партии · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Дарения за партии и коалиции</h1>
+<p class="muted">Източник: ЕРИК, Единен регистър по Изборния кодекс на Сметната палата. Дарителите нямат идентификатор:
+  връзката с фирми и лица от ТР е <b>съвпадение по име (≈)</b>. Когато в ЕРИК има само име и фамилия, съвпадението е слабо. Проверявайте.</p>
+<form class="card filters" action="/donations">
+  <input name="q" value="{{ q }}" placeholder="Дарител или партия" aria-label="Филтър">
+  <select name="election" aria-label="Избори"><option value="0">всички избори</option>
+    {% for e in elections %}<option value="{{ e.election_id }}" {{ 'selected' if election == e.election_id }}>{{ e.election }} ({{ e.n }})</option>{% endfor %}</select>
+  <label class="chk"><input type="checkbox" name="linked" value="1" {{ 'checked' if linked }}> само свързани с ТР</label>
+  <button>Филтрирай</button>
+</form>
+<div class="grid-side">
+  <section>
+    <p class="muted">{{ total[0] | money }} дарения за {{ total[1] | money }} €</p>
+    <table class="tbl">
+      <thead><tr><th>Дата</th><th>Дарител</th><th>За</th><th class="num">€</th><th>В ТР</th></tr></thead>
+      {% for d in rows %}
+      <tr><td class="mono">{{ d.date }}</td><td>{{ m.ent(d.donor_id, d.donor_name) }}<div class="muted small">{{ d.election }}</div></td>
+        <td>{{ m.ent(d.party_id, d.party) }}</td><td class="num mono">{{ (d.amount + d.value) | money }}</td>
+        <td>{% for mid in (d.matches or '').split(',') if mid %}<a class="chip" href="/e/{{ mid | urlencode }}">≈ {{ loop.index }}</a>{% endfor %}</td></tr>
+      {% else %}<tr><td colspan="5">Няма дарения. Пуснете <code>python -m bgosint donations</code>.</td></tr>{% endfor %}
+    </table>
+    <p class="pager">{% if page > 1 %}<a href="{{ request.url.include_query_params(page=page - 1) }}">← назад</a>{% endif %}
+      <span class="muted">страница {{ page }}</span>
+      {% if rows | length == 100 %}<a href="{{ request.url.include_query_params(page=page + 1) }}">напред →</a>{% endif %}</p>
+  </section>
+  <section class="card"><h2>Най-много дарения</h2>
+    <table class="tbl">{% for p in parties %}<tr><td>{{ m.ent(p.party_id, p.party) }}<div class="muted small">{{ p.n }} дарения</div></td>
+      <td class="num mono">{{ p.total | money }} €</td></tr>{% endfor %}</table></section>
+</div>
+{% endblock %}

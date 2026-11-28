@@ -8,19 +8,27 @@ MAX_CANDIDATES = 3  # при повече съименници не свързв
 
 
 def tr_index(conn, kind="person"):
-    """нормализирано име (кирилица и латиница) -> id-та на обекти от ТР."""
+    """нормализирано име (кирилица и латиница; за фирми и без правната форма) -> id-та на обекти от ТР."""
     idx = defaultdict(set)
     for r in conn.execute("SELECT id, name_norm FROM entities WHERE kind=? AND (id LIKE 'p:%' OR id LIKE 'c:%')", (kind,)):
         n = r["name_norm"] or ""
-        idx[n].add(r["id"])
-        idx[db.translit(n)].add(r["id"])
+        keys = {n, db.translit(n)}
+        if kind == "company":
+            keys.add(db.core_name(n))
+        for k in keys:
+            idx[k].add(r["id"])
     return idx
 
 
-def link_matches(conn, ext_id, names, idx, source, method):
+def lookup(idx, names, company=False):
     found = set()
     for n in names:
-        found |= idx.get(db.norm(n), set())
+        found |= idx.get(db.core_name(n) if company else db.norm(n), set())
+    return found
+
+
+def link_matches(conn, ext_id, names, idx, source, method, company=False):
+    found = lookup(idx, names, company)
     if not found or len(found) > MAX_CANDIDATES:
         return 0
     for tid in found:

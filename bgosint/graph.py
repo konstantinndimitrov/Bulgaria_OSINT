@@ -3,13 +3,16 @@ from .ingest_tr import OWNER_ROLES
 from .ted import ROLE as CONTRACT_ROLE
 
 CHUNK = 400
-GROUPS = {"mgmt": "управление", "own": "собственост", "contract": "поръчки", "match": "съвпадения", "debt": "запори и залози"}
-DEFAULT_GROUPS = ("mgmt", "own", "contract", "match")
+GROUPS = {"mgmt": "управление", "own": "собственост", "contract": "поръчки", "donation": "дарения", "match": "съвпадения",
+          "debt": "запори и залози"}
+DEFAULT_GROUPS = ("mgmt", "own", "contract", "donation", "match")
 
 
 def group(role):
     if role.startswith("≈"):
         return "match"
+    if role == "дарител":
+        return "donation"
     if role == CONTRACT_ROLE:
         return "contract"
     if role in OWNER_ROLES or any(w in role for w in ("офшор", "акционер", "бенефициент", "дял")):

@@ -6,7 +6,7 @@
   <title>{% block title %}bulgaria_osint{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=5">
+  <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body>
 {% set path = request.url.path %}
@@ -25,6 +25,8 @@
     <a href="/flags" class="{{ 'on' if path.startswith('/flags') }}"><i>⚑</i>Червени флагове</a>
     <a href="/rings" class="{{ 'on' if path.startswith('/rings') }}"><i>⬡</i>Обръчи</a>
     <a href="/contracts" class="{{ 'on' if path.startswith('/contracts') }}"><i>€</i>Обществени поръчки</a>
+    <a href="/eufunds" class="{{ 'on' if path.startswith('/eufunds') }}"><i>✦</i>Еврофондове</a>
+    <a href="/donations" class="{{ 'on' if path.startswith('/donations') }}"><i>♦</i>Дарения за партии</a>
     <a href="/peps" class="{{ 'on' if path.startswith('/peps') }}"><i>♜</i>Политически лица</a>
     <a href="/offshore" class="{{ 'on' if path.startswith('/offshore') }}"><i>⚓</i>Офшорни връзки</a>
     <span class="nav-h">Система</span>

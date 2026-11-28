@@ -28,6 +28,10 @@ FLAG_NAMES = {
     "new_winner": "Нова фирма печели поръчка",
     "owner_before_win": "Смяна на собственик преди поръчка",
     "liquidation": "Ликвидация / заличаване",
+    "donor": "Дарител на партия",
+    "donor_money": "Дарител получава обществени пари",
+    "pep_money": "ПЕП-свързана фирма получава обществени пари",
+    "eu_new": "Нова фирма получава еврофондове",
 }
 
 
@@ -91,6 +95,37 @@ def compute_flags(conn):
         add(r["winner_id"], "owner_before_win", f"нов собственик {r['since']}, поръчка {r['date']}", 3)
     for r in conn.execute("SELECT entity_id, tag FROM tags WHERE tag IN ('ликвидация', 'заличен търговец')").fetchall():
         add(r["entity_id"], "liquidation", r["tag"], 1)
+    # дарители: фирмата сама е дарител или неин собственик/управител е (≈ по име)
+    donor_firms = conn.execute(f"""
+        SELECT DISTINCT m.dst cid, d.donor_name, d.party, sum(d.amount + d.value) total FROM donations d
+        JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.dst LIKE 'c:%' GROUP BY m.dst, d.party
+        UNION
+        SELECT DISTINCT l.dst cid, d.donor_name, d.party, sum(d.amount + d.value) total FROM donations d
+        JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}'
+        JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({roles}, 'управител')
+        GROUP BY l.dst, d.party""").fetchall()  # само собственик или управител, не всеки член на съвет
+    money = {}
+    for r in conn.execute("""SELECT winner_id id, sum(value) v FROM contracts GROUP BY winner_id"""):
+        money[r["id"]] = ["поръчки", r["v"] or 0]
+    for r in conn.execute("""SELECT beneficiary_id id, sum(eu_budget) v FROM eu_projects GROUP BY beneficiary_id"""):
+        money.setdefault(r["id"], ["", 0])
+        money[r["id"]][0] = (money[r["id"]][0] + " и еврофондове").strip(" и")
+        money[r["id"]][1] += r["v"] or 0
+    for r in donor_firms:
+        detail = f"{r['donor_name']} → {r['party']} ({r['total'] or 0:,.0f} €), съвпадение по име"
+        add(r["cid"], "donor", detail, 2)
+        if r["cid"] in money:
+            kind, v = money[r["cid"]]
+            add(r["cid"], "donor_money", f"{detail}; {kind}: {v:,.0f} €", 3)
+    for r in conn.execute("SELECT DISTINCT entity_id FROM flags WHERE code='pep'").fetchall():
+        if r["entity_id"] in money:
+            kind, v = money[r["entity_id"]]
+            add(r["entity_id"], "pep_money", f"{kind}: {v:,.0f} €", 3)
+    for r in conn.execute("""SELECT p.beneficiary_id, min(p.start) s, e.registered FROM eu_projects p
+                             JOIN entities e ON e.id = p.beneficiary_id
+                             WHERE e.registered IS NOT NULL AND p.start BETWEEN e.registered AND date(e.registered, '+180 days')
+                             GROUP BY p.beneficiary_id""").fetchall():
+        add(r["beneficiary_id"], "eu_new", f"вписана {r['registered']}, проект от {r['s']}", 3)
     # един ред на флаг за обект: подробностите се събират, теглото се брои веднъж
     conn.execute("""CREATE TEMP TABLE f2 AS SELECT entity_id, code, group_concat(DISTINCT detail) detail, max(weight) weight
                     FROM flags GROUP BY entity_id, code""")
@@ -106,7 +141,7 @@ def compute_rings(conn, min_companies=3):
     conn.execute("DELETE FROM ring_info")
     g = nx.Graph()
     for r in conn.execute(f"""SELECT src, dst FROM links WHERE until IS NULL AND role NOT LIKE '≈%'
-                              AND role != '{CONTRACT_ROLE}' AND src NOT LIKE 'icij:%'"""):
+                              AND role NOT IN ('{CONTRACT_ROLE}', 'дарител') AND src NOT LIKE 'icij:%'"""):
         g.add_edge(r["src"], r["dst"])
     hubs = [n for n, d in g.degree() if d > HUB_LIMIT]
     g.remove_nodes_from(hubs)
@@ -116,6 +151,8 @@ def compute_rings(conn, min_companies=3):
     value = defaultdict(float)
     for r in conn.execute("SELECT winner_id, sum(value) v FROM contracts GROUP BY winner_id"):
         value[r["winner_id"]] = r["v"] or 0
+    for r in conn.execute("SELECT beneficiary_id, sum(eu_budget) v FROM eu_projects GROUP BY beneficiary_id"):
+        value[r["beneficiary_id"]] += r["v"] or 0
     groups = []
     for comp in nx.connected_components(g):
         if sum(1 for n in comp if n.startswith("c:")) < min_companies:

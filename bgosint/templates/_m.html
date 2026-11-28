@@ -1,5 +1,5 @@
 {% macro kind(k) -%}
-<span class="tag {{ k }}">{{ {'company': 'фирма', 'person': 'лице', 'offshore': 'офшор'}.get(k, k) }}</span>
+<span class="tag {{ k }}">{{ {'company': 'фирма', 'person': 'лице', 'offshore': 'офшор', 'party': 'партия'}.get(k, k) }}</span>
 {%- endmacro %}
 
 {% macro risk(score) -%}
@@ -33,8 +33,8 @@
 {% macro legend() -%}
 <div class="legend">
   <span><i class="dot company"></i>фирма</span><span><i class="dot person"></i>лице</span><span><i class="dot offshore"></i>офшор / ICIJ</span>
-  <span><i class="dot pep"></i>ПЕП</span><span><i class="ring-hint"></i>рисков (⚑)</span>
+  <span><i class="dot pep"></i>ПЕП</span><span><i class="dot party"></i>партия</span><span><i class="ring-hint"></i>рисков (⚑)</span>
   <span><i class="ln own"></i>собственост</span><span><i class="ln mgmt"></i>управление</span><span><i class="ln contract"></i>поръчка</span>
-  <span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln ended"></i>заличена</span>
+  <span><i class="ln donation"></i>дарение</span><span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln ended"></i>заличена</span>
 </div>
 {%- endmacro %}

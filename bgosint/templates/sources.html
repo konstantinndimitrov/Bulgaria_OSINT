@@ -14,13 +14,18 @@
   <tr><td><b>OpenSanctions</b></td><td>Народни представители, магистрати (декларации пред ИВСС), национален списък за финансиране на тероризма.</td>
     <td>{{ meta.opensanctions_last or '—' }}</td><td>CC BY-NC 4.0</td></tr>
   <tr><td><b>ICIJ Offshore Leaks</b></td><td>Офшорни фирми и лица, свързани с България.</td><td>{{ meta.icij_last or '—' }}</td><td>ODbL, цитирайте ICIJ</td></tr>
+  <tr><td><b>ЕРИК</b><div class="small"><a href="https://erik.bulnao.government.bg/" target="_blank" rel="noopener">Сметна палата</a></div></td>
+    <td>Дарения за партии, коалиции и инициативни комитети по избори. Дарителите са без идентификатор: свързват се с ТР само по пълно име.</td>
+    <td>{{ meta.donations_last or '—' }}; {{ counts.get('ЕРИК,', 0) }} връзки</td><td>публичен регистър</td></tr>
+  <tr><td><b>Kohesio</b><div class="small"><a href="https://kohesio.ec.europa.eu/" target="_blank" rel="noopener">Европейска комисия</a></div></td>
+    <td>Проекти с еврофондове 2014–2020 и 2021–2027 с ЕИК на бенефициента.</td><td>{{ meta.eufunds_last or '—' }}</td><td>свободна повторна употреба</td></tr>
+  <tr><td><b>OCR</b></td><td>Tesseract с български и английски модел (tessdata_fast) за сканирани PDF и снимки в „Документи“.</td>
+    <td>локално</td><td>Apache 2.0</td></tr>
 </table>
 
 <h2>Още не са включени</h2>
 <ul class="muted">
-  <li>Дарения за партии (ЕРИК, Сметна палата): таблиците се зареждат със скрипт, без машинночетим експорт.</li>
   <li>Декларации пред КПК (register.cacbg.bg): сайтът връща грешка в сертификата.</li>
-  <li>Еврофондове (ИСУН): старият портал връща 404, новият не се отваря.</li>
   <li>Имотен регистър: платен.</li>
 </ul>
 

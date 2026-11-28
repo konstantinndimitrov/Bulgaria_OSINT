@@ -3,6 +3,7 @@
 {% block body %}
 <p class="crumbs"><a href="/docs">Документи</a>{% if doc.case_id %} · <a href="/cases/{{ doc.case_id }}">казус #{{ doc.case_id }}</a>{% endif %}</p>
 <h1>{{ doc.filename }}</h1>
+{% if doc.note %}<p class="note {{ 'ok' if 'без текст' not in doc.note }}">{{ doc.note }}. Проверете разпознатия текст: OCR може да греши в имена и цифри.</p>{% endif %}
 <div class="grid-side">
   <section class="card scroll"><h2>Текст</h2><pre class="doc-text">{{ doc.text | truncate(60000) }}</pre></section>
   <section class="card"><h2>Открити обекти ({{ hits | length }})</h2>

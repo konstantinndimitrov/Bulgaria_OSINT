@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Еврофондове · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Еврофондове</h1>
+<p class="muted">Проекти по кохезионната политика в България (ЕФРР, КФ, ЕСФ+ и др.), 2014–2020 и 2021–2027.
+  Източник: Kohesio, Европейска комисия. Бенефициентите са свързани с ТР по ЕИК.</p>
+<form class="card filters" action="/eufunds">
+  <input name="q" value="{{ q }}" placeholder="Бенефициент, проект, програма или ЕИК" aria-label="Филтър">
+  <select name="period" aria-label="Период"><option value="">всички периоди</option>
+    {% for p in ['2014-2020', '2021-2027'] %}<option {{ 'selected' if period == p }}>{{ p }}</option>{% endfor %}</select>
+  <label class="chk"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged }}> бенефициент с флагове</label>
+  <button>Филтрирай</button>
+</form>
+<div class="grid-side">
+  <section>
+    <p class="muted">{{ total[0] | money }} проекта · {{ total[1] | money }} € от бюджета на ЕС</p>
+    <table class="tbl">
+      <thead><tr><th>Начало</th><th>Бенефициент</th><th>Проект</th><th>Програма</th><th class="num">ЕС, €</th></tr></thead>
+      {% for p in rows %}
+      <tr><td class="mono">{{ p.start or '' }}</td><td>{{ m.ent(p.beneficiary_id, p.beneficiary_name, None, p.score) }}</td>
+        <td class="small">{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.name | truncate(100) }}</a>{% else %}{{ p.name | truncate(100) }}{% endif %}
+          <div class="muted mono">{{ p.code }}</div></td>
+        <td class="small muted">{{ p.programme | truncate(60) }} · {{ p.fund }}</td><td class="num mono">{{ p.eu_budget | money }}</td></tr>
+      {% else %}<tr><td colspan="5">Няма проекти. Пуснете <code>python -m bgosint eufunds</code>.</td></tr>{% endfor %}
+    </table>
+    <p class="pager">{% if page > 1 %}<a href="{{ request.url.include_query_params(page=page - 1) }}">← назад</a>{% endif %}
+      <span class="muted">страница {{ page }}</span>
+      {% if rows | length == 100 %}<a href="{{ request.url.include_query_params(page=page + 1) }}">напред →</a>{% endif %}</p>
+  </section>
+  <section class="card"><h2>Най-големи бенефициенти</h2>
+    <table class="tbl">{% for b in top %}<tr><td>{{ m.ent(b.beneficiary_id, b.beneficiary_name, None, b.score) }}<div class="muted small">{{ b.n }} проекта</div></td>
+      <td class="num mono">{{ b.total | money }} €</td></tr>{% endfor %}</table></section>
+</div>
+{% endblock %}

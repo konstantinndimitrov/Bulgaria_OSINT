@@ -11,7 +11,7 @@
       <Partners FieldOperation="Erase" FieldIdent="00190" FieldEntryDate="2024-03-01T09:00:00"/>
       <ShareTransfers FieldOperation="Add" FieldIdent="00240" FieldEntryDate="2024-03-01T09:00:00"><ShareTransfer>
         <OldOwner><Indent>hashB</Indent><Name>ПЕТЪР ПРИМЕРОВ</Name><IndentType>EGN</IndentType></OldOwner>
-        <NewOwner><Indent>hashC</Indent><Name>ГЕОРГИ НОВОВ</Name><IndentType>EGN</IndentType></NewOwner>
+        <NewOwner><Indent>hashC</Indent><Name>ГЕОРГИ НОВОВ НОВОВ</Name><IndentType>EGN</IndentType></NewOwner>
         <ShareAmount>750</ShareAmount><ShareAmountCurrency>EUR</ShareAmountCurrency></ShareTransfer></ShareTransfers>
     </SubDeed>
   </Deed>

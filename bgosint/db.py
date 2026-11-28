@@ -41,6 +41,16 @@ CREATE TABLE IF NOT EXISTS contracts(
 );
 CREATE INDEX IF NOT EXISTS contracts_winner ON contracts(winner_id);
 CREATE INDEX IF NOT EXISTS contracts_buyer ON contracts(buyer_id);
+CREATE TABLE IF NOT EXISTS donations(
+  id TEXT PRIMARY KEY, election_id INTEGER, election TEXT, donor_id TEXT, donor_name TEXT, party_id TEXT, party TEXT,
+  date TEXT, amount REAL, value REAL, type TEXT
+);
+CREATE INDEX IF NOT EXISTS donations_donor ON donations(donor_id);
+CREATE TABLE IF NOT EXISTS eu_projects(
+  id TEXT PRIMARY KEY, code TEXT, name TEXT, beneficiary_id TEXT, beneficiary_name TEXT, start TEXT, end TEXT,
+  eligible REAL, eu_budget REAL, currency TEXT, fund TEXT, programme TEXT, period TEXT, authority TEXT, url TEXT
+);
+CREATE INDEX IF NOT EXISTS eu_beneficiary ON eu_projects(beneficiary_id);
 CREATE TABLE IF NOT EXISTS events(entity_id TEXT, date TEXT, kind TEXT, text TEXT, source TEXT);
 CREATE INDEX IF NOT EXISTS events_entity ON events(entity_id, date);
 CREATE TABLE IF NOT EXISTS flags(entity_id TEXT, code TEXT, detail TEXT, weight INTEGER);
@@ -52,7 +62,7 @@ CREATE TABLE IF NOT EXISTS watch(entity_id TEXT PRIMARY KEY, added TEXT, seen TE
 CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS case_items(case_id INTEGER, entity_id TEXT, note TEXT, added TEXT, PRIMARY KEY(case_id, entity_id));
 CREATE TABLE IF NOT EXISTS case_notes(id INTEGER PRIMARY KEY, case_id INTEGER, created TEXT, text TEXT);
-CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, case_id INTEGER, filename TEXT, uploaded TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, case_id INTEGER, filename TEXT, uploaded TEXT, text TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS doc_hits(doc_id INTEGER, entity_id TEXT, match TEXT);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, text, tokenize='trigram');
@@ -91,6 +101,8 @@ def connect(path):
     conn.create_function("search_text", 1, search_text, deterministic=True)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    if "note" not in {r[1] for r in conn.execute("PRAGMA table_info(docs)")}:  # бази от по-стара версия
+        conn.execute("ALTER TABLE docs ADD COLUMN note TEXT")
     return conn
 
 

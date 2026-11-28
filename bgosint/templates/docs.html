@@ -2,10 +2,11 @@
 {% block title %}Документи · bulgaria_osint{% endblock %}
 {% block body %}
 <h1>Документи</h1>
-<p class="muted">Качете договор, решение, протокол или статия (PDF с текст или текстов файл, до 20 MB). Системата намира в него ЕИК и имена
-  на известни фирми и лица и ги свързва с графа. Сканирани PDF без текстов слой не се разпознават (няма OCR).</p>
+<p class="muted">Качете договор, решение, протокол или статия (PDF, снимка или текстов файл, до 20 MB). Системата намира в него ЕИК и имена
+  на известни фирми и лица и ги свързва с графа. Сканираните страници и снимките се разпознават с OCR (български и английски);
+  това отнема няколко секунди на страница.</p>
 <form class="card row" method="post" action="/docs" enctype="multipart/form-data">
-  <input type="file" name="file" accept=".pdf,.txt,.csv,.html,.htm,.md" required aria-label="Файл">
+  <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.txt,.csv,.html,.htm,.md" required aria-label="Файл">
   <select name="case_id" aria-label="Казус"><option value="">без казус</option>{% for c in cases %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select>
   <button>Анализирай</button>
 </form>

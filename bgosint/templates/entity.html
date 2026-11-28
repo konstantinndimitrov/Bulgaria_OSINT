@@ -44,6 +44,8 @@
   <a href="#links-tab">Връзки <small>{{ rows | length }}</small></a>
   <a href="#time-tab">Хронология <small>{{ events | length }}</small></a>
   {% if won or bought %}<a href="#contracts-tab">Поръчки <small>{{ won | length + bought | length }}</small></a>{% endif %}
+  {% if eu %}<a href="#eu-tab">Еврофондове <small>{{ eu | length }}</small></a>{% endif %}
+  {% if donated %}<a href="#don-tab">Дарения <small>{{ donated | length }}</small></a>{% endif %}
   {% if flags %}<a href="#flags-tab">Флагове <small>{{ flags | length }}</small></a>{% endif %}
 </nav>
 
@@ -95,6 +97,28 @@
 </section>
 {% endif %}
 
+{% if eu %}
+<section id="eu-tab" class="tab">
+  <h2>Еврофондове · {{ eu_total | money }} € от бюджета на ЕС</h2>
+  <table class="tbl"><thead><tr><th>Период</th><th>Проект</th><th>Програма</th><th class="num">Допустими, €</th><th class="num">ЕС, €</th></tr></thead>
+    {% for p in eu %}<tr><td class="mono">{{ p.start or '' }} – {{ p.end or '' }}</td>
+      <td class="small">{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.name | truncate(110) }}</a>{% else %}{{ p.name | truncate(110) }}{% endif %}<div class="muted mono">{{ p.code }}</div></td>
+      <td class="small muted">{{ p.programme }} · {{ p.fund }}</td><td class="num mono">{{ p.eligible | money }}</td><td class="num mono">{{ p.eu_budget | money }}</td></tr>{% endfor %}
+  </table>
+  <p class="muted small">Източник: Kohesio, Европейска комисия.</p>
+</section>
+{% endif %}
+
+{% if donated %}
+<section id="don-tab" class="tab">
+  <table class="tbl"><thead><tr><th>Дата</th><th>Дарител</th><th>За</th><th class="num">€</th><th>Избори</th></tr></thead>
+    {% for d in donated %}<tr><td class="mono">{{ d.date }}</td><td>{{ m.ent(d.donor_id, d.donor_name) }}</td><td>{{ m.ent(d.party_id, d.party) }}</td>
+      <td class="num mono">{{ (d.amount + d.value) | money }}</td><td class="small muted">{{ d.election }}</td></tr>{% endfor %}
+  </table>
+  {% if e.kind != 'party' %}<p class="muted small">Включени са и дарения от лица със съвпадащо име (≈). Проверете самоличността.</p>{% endif %}
+</section>
+{% endif %}
+
 {% if flags %}
 <section id="flags-tab" class="tab">
   <table class="tbl"><thead><tr><th>Флаг</th><th>Подробности</th><th class="num">Тегло</th></tr></thead>
@@ -106,5 +130,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
-<script src="/static/graph.js?v=5"></script>
+<script src="/static/graph.js?v=6"></script>
 {% endblock %}

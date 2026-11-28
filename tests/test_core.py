@@ -1,9 +1,10 @@
+import io
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from bgosint import analysis, db, graph, ingest_tr, opensanctions, ted
+from bgosint import analysis, db, donations, eufunds, graph, ingest_tr, ocr, opensanctions, ted
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -16,12 +17,22 @@ TED_NOTICE = {  # реална структура на отговора на TED
 }
 
 
+DONATIONS = [  # реална структура на отговора на ЕРИК (без данните за контакт)
+    {"fullName": "Георги  Новов Новов", "donateTo": "ПАРТИЯ ТЕСТ - Партия", "donationDate": "2024-03-10T00:00:00",
+     "donationType": "Парично", "donationPrice": 5000.0, "donationValue": 0.0},
+    {"fullName": "Иван Тестов", "donateTo": "ПАРТИЯ ТЕСТ - Партия", "donationDate": "2024-03-11T00:00:00",
+     "donationType": "Парично", "donationPrice": 100.0, "donationValue": 0.0},
+]
+
+
 @pytest.fixture
 def conn(tmp_path):
     c = db.connect(str(tmp_path / "t.db"))
     ingest_tr.run(FIX, c)
     ted.store(c, ted.parse(TED_NOTICE))
     opensanctions.import_csv(c, FIX / "bg_parliament.csv", "bg_parliament")
+    donations.store(c, 93, "Избори тест", DONATIONS)
+    eufunds.import_csv(c, FIX / "BG-pp21-27-test.csv")
     db.reindex(c)
     analysis.run(c)
     return c
@@ -58,8 +69,8 @@ def test_file_dates():
 
 
 def test_search(conn):
-    assert [r["id"] for r in db.search(conn, "иван тест")] == ["p:hashA"]
-    assert [r["id"] for r in db.search(conn, "ivan testov")] == ["p:hashA"]
+    assert {r["id"] for r in db.search(conn, "иван тест")} == {"p:hashA", "don:иван тестов"}  # лице от ТР и дарител
+    assert "p:hashA" in {r["id"] for r in db.search(conn, "ivan testov")}
     assert [r["id"] for r in db.search(conn, "222222222")] == ["c:222222222"]
 
 
@@ -94,6 +105,18 @@ def test_flags_and_rings(conn):
     assert conn.execute("SELECT count(*) FROM flags GROUP BY entity_id, code HAVING count(*) > 1").fetchone() is None
 
 
+def test_donations_and_eufunds(conn):
+    assert conn.execute("SELECT count(*), sum(amount) FROM donations").fetchone()[:] == (2, 5100.0)
+    assert conn.execute("SELECT party FROM donations LIMIT 1").fetchone()[0] == "ПАРТИЯ ТЕСТ"  # без „- Партия“
+    # пълно име (3 части) се свързва с ТР, само име и фамилия не
+    assert conn.execute("SELECT dst FROM links WHERE src='don:георги новов новов' AND role LIKE '≈%'").fetchone()[0] == "p:hashC"
+    assert not conn.execute("SELECT 1 FROM links WHERE src='don:иван тестов' AND role LIKE '≈%'").fetchone()
+    p = conn.execute("SELECT * FROM eu_projects WHERE beneficiary_id='c:333333333'").fetchone()
+    assert p["eu_budget"] == 85000 and p["start"] == "2024-02-01" and p["period"] == "2021-2027"
+    codes = {r["code"] for r in conn.execute("SELECT code FROM flags WHERE entity_id='c:222222222'")}
+    assert {"donor", "donor_money"} <= codes  # собственикът е дарител, фирмата получава еврофондове
+
+
 def test_web(conn, tmp_path, monkeypatch):
     dbfile = conn.execute("PRAGMA database_list").fetchone()["file"]
     monkeypatch.setenv("BGOSINT_DB", dbfile)
@@ -126,3 +149,23 @@ def test_web(conn, tmp_path, monkeypatch):
     r = w.post("/docs", data={"case_id": cid}, files={"file": ("d.txt", "Договор с 111111111 и ПЕТЪР ПРИМЕРОВ".encode())})
     assert "АЛФА ТЕСТ" in r.text and "ПЕТЪР ПРИМЕРОВ" in r.text
     assert w.post("/docs", files={"file": ("x.exe", b"MZ")}).status_code == 400
+    for url in ["/donations", "/eufunds", "/e/party:партия тест", "/e/c:333333333"]:
+        assert w.get(url).status_code == 200, url
+    assert "ГАМА ПРОЕКТ" in w.get("/eufunds").text
+
+
+@pytest.mark.skipif(not ocr.tesseract(), reason="Tesseract не е инсталиран")
+def test_ocr_scanned_pdf(conn, monkeypatch):
+    """Сканиран PDF (само картина, без текстов слой): ЕИК и име се разпознават с OCR."""
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (1700, 600), "white")
+    font = ImageFont.truetype(r"C:\Windows\Fonts\arial.ttf", 48)
+    ImageDraw.Draw(img).text((80, 120), "ДОГОВОР\nс АЛФА ТЕСТ, ЕИК 111111111\nпредставлявано от ИВАН ТЕСТОВ", fill="black", font=font, spacing=30)
+    buf = io.BytesIO()
+    img.save(buf, "PDF", resolution=150)
+    text, note = ocr.extract("scan.pdf", buf.getvalue())
+    assert "111111111" in text and "OCR" in note
+    monkeypatch.setenv("BGOSINT_DB", conn.execute("PRAGMA database_list").fetchone()["file"])
+    from bgosint.app import app
+    r = TestClient(app).post("/docs", files={"file": ("scan.pdf", buf.getvalue(), "application/pdf")})
+    assert "АЛФА ТЕСТ" in r.text and "ИВАН ТЕСТОВ" in r.text and "OCR" in r.text

@@ -14,6 +14,8 @@
   <a class="kpi" href="/search?kind=person"><b>{{ stats.persons | money }}</b><span>лица</span></a>
   <div class="kpi"><b>{{ stats.links | money }}</b><span>връзки</span></div>
   <a class="kpi" href="/contracts"><b>{{ stats.contracts | money }}</b><span>поръчки · {{ (stats.contracts_value / 1e6) | round(1) }} млн. € обявена стойност</span></a>
+  <a class="kpi" href="/eufunds"><b>{{ stats.eu | money }}</b><span>проекта с еврофондове · {{ (stats.eu_value / 1e6) | round(1) }} млн. €</span></a>
+  <a class="kpi" href="/donations"><b>{{ stats.donations | money }}</b><span>дарения за партии · {{ (stats.donations_value / 1e6) | round(2) }} млн. €</span></a>
   <a class="kpi" href="/peps"><b>{{ stats.peps | money }}</b><span>политически лица</span></a>
   <a class="kpi" href="/offshore"><b>{{ stats.offshore | money }}</b><span>офшорни обекти</span></a>
   <a class="kpi warn" href="/flags"><b>{{ stats.flagged | money }}</b><span>с червени флагове</span></a>

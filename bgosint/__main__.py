@@ -6,17 +6,21 @@
   ted [--months 12]
   opensanctions [--no-download]
   icij [--no-download]
+  donations                          дарения за партии от ЕРИК (Сметна палата)
+  eufunds [--no-download]            еврофондове от Kohesio
   analyze                            червени флагове и обръчи
 """
 import argparse
 import os
 
-from . import analysis, db, icij, ingest_tr, opensanctions, ted, tr_download
+from . import analysis, db, donations, eufunds, icij, ingest_tr, opensanctions, ted, tr_download
+
+SOURCES = ["update", "tr-download", "tr-import", "ted", "opensanctions", "icij", "donations", "eufunds", "analyze"]
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="bgosint", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["update", "tr-download", "tr-import", "ted", "opensanctions", "icij", "analyze"])
+    p.add_argument("command", choices=SOURCES)
     p.add_argument("path", nargs="?")
     p.add_argument("--db", default=os.environ.get("BGOSINT_DB", "bgosint.db"))
     p.add_argument("--data", default=os.environ.get("BGOSINT_DATA", "data"), help="папка за свалените файлове")
@@ -42,9 +46,14 @@ def main(argv=None):
         if not a.no_download and not os.path.exists(d("icij", "full-oldb.zip")):
             icij.download(d("icij", "full-oldb.zip"))
         icij.run(conn, d("icij", "full-oldb.zip"))
+    if c in ("update", "donations"):
+        donations.run(conn)
+    if c in ("update", "eufunds"):
+        if not a.no_download:
+            eufunds.download(d("kohesio"))
+        eufunds.run(conn, d("kohesio"))
     if c != "tr-download":
         db.reindex(conn)
-    if c in ("update", "analyze", "tr-import", "ted", "opensanctions", "icij"):
         analysis.run(conn)
 
 

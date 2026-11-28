@@ -1,6 +1,4 @@
 """Уеб интерфейс. Старт: uvicorn bgosint.app:app"""
-import io
-import json
 import os
 import re
 from contextlib import closing
@@ -11,8 +9,9 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
-from . import db, graph, tr_portal
+from . import db, graph, ocr, tr_portal
 from .analysis import FLAG_NAMES
 
 HERE = Path(__file__).parent
@@ -79,6 +78,10 @@ def dashboard(request: Request):
             (SELECT count(*) FROM contracts) contracts,
             (SELECT coalesce(sum(value), 0) FROM contracts) contracts_value,
             (SELECT count(DISTINCT entity_id) FROM tags WHERE tag='ПЕП') peps,
+            (SELECT count(*) FROM donations) donations,
+            (SELECT coalesce(sum(amount + value), 0) FROM donations) donations_value,
+            (SELECT count(*) FROM eu_projects) eu,
+            (SELECT coalesce(sum(eu_budget), 0) FROM eu_projects) eu_value,
             (SELECT count(DISTINCT entity_id) FROM flags) flagged,
             (SELECT count(*) FROM ring_info) rings""").fetchone()
         ctx = dict(
@@ -119,6 +122,10 @@ def entity(request: Request, eid: str):
             events=c.execute("SELECT * FROM events WHERE entity_id=? ORDER BY date DESC, rowid DESC LIMIT 300", (eid,)).fetchall(),
             won=c.execute("SELECT * FROM contracts WHERE winner_id=? ORDER BY date DESC", (eid,)).fetchall(),
             bought=c.execute("SELECT * FROM contracts WHERE buyer_id=? ORDER BY date DESC LIMIT 300", (eid,)).fetchall(),
+            eu=c.execute("SELECT * FROM eu_projects WHERE beneficiary_id=? ORDER BY start DESC", (eid,)).fetchall(),
+            donated=c.execute("""SELECT d.* FROM donations d WHERE d.donor_id=? OR d.party_id=? OR d.donor_id IN
+                                 (SELECT src FROM links WHERE dst=? AND role LIKE '≈%') ORDER BY date DESC LIMIT 500""",
+                              (eid, eid, eid)).fetchall(),
             ring=c.execute("SELECT ri.* FROM rings r JOIN ring_info ri USING(ring_id) WHERE r.entity_id=?", (eid,)).fetchone(),
             watched=bool(c.execute("SELECT 1 FROM watch WHERE entity_id=?", (eid,)).fetchone()),
             cases=c.execute("SELECT * FROM cases ORDER BY id DESC").fetchall(),
@@ -126,6 +133,7 @@ def entity(request: Request, eid: str):
             years=c.execute("SELECT min(substr(since,1,4)) FROM links WHERE since != ''").fetchone()[0] or "2021",
             refreshed=request.query_params.get("refreshed"))
     ctx["won_total"] = sum(c["value"] or 0 for c in ctx["won"])
+    ctx["eu_total"] = sum(p["eu_budget"] or 0 for p in ctx["eu"])
     return render(request, "entity.html", **ctx)
 
 
@@ -217,6 +225,51 @@ def contracts_page(request: Request, q: str = "", single: bool = False, flagged:
         rows = c.execute(sql + " ORDER BY c.value DESC LIMIT 100 OFFSET ?", args + [(page - 1) * 100]).fetchall()
     return render(request, "contracts.html", rows=rows, total=total, q=q, single=single, flagged=flagged,
                   min_value=min_value, page=page)
+
+
+@app.get("/donations", response_class=HTMLResponse)
+def donations_page(request: Request, q: str = "", election: int = 0, linked: bool = False, page: int = Query(1, ge=1)):
+    sql = """SELECT d.*, (SELECT group_concat(m.dst) FROM links m WHERE m.src = d.donor_id AND m.role LIKE '≈%') matches
+             FROM donations d WHERE 1"""
+    args = []
+    if q:
+        sql += " AND (d.donor_name LIKE ? OR d.party LIKE ?)"
+        args += [f"%{q}%"] * 2
+    if election:
+        sql += " AND d.election_id = ?"
+        args.append(election)
+    if linked:
+        sql += " AND d.donor_id IN (SELECT src FROM links WHERE role LIKE '≈%')"
+    with conn() as c:
+        total = c.execute(f"SELECT count(*), coalesce(sum(amount + value), 0) FROM ({sql})", args).fetchone()
+        rows = c.execute(sql + " ORDER BY d.amount + d.value DESC LIMIT 100 OFFSET ?", args + [(page - 1) * 100]).fetchall()
+        elections = c.execute("SELECT election_id, election, count(*) n FROM donations GROUP BY election_id ORDER BY election_id DESC").fetchall()
+        parties = c.execute("""SELECT party_id, party, count(*) n, sum(amount + value) total FROM donations
+                               GROUP BY party_id ORDER BY total DESC LIMIT 15""").fetchall()
+    return render(request, "donations.html", rows=rows, total=total, q=q, election=election, linked=linked,
+                  elections=elections, parties=parties, page=page)
+
+
+@app.get("/eufunds", response_class=HTMLResponse)
+def eufunds_page(request: Request, q: str = "", flagged: bool = False, period: str = "", page: int = Query(1, ge=1)):
+    sql = """SELECT p.*, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=p.beneficiary_id) score
+             FROM eu_projects p WHERE 1"""
+    args = []
+    if q:
+        sql += " AND (p.beneficiary_name LIKE ? OR p.name LIKE ? OR p.programme LIKE ? OR p.beneficiary_id = ?)"
+        args += [f"%{q}%"] * 3 + ["c:" + q.strip()]
+    if flagged:
+        sql += " AND p.beneficiary_id IN (SELECT entity_id FROM flags)"
+    if period:
+        sql += " AND p.period = ?"
+        args.append(period)
+    with conn() as c:
+        total = c.execute(f"SELECT count(*), coalesce(sum(eu_budget), 0) FROM ({sql})", args).fetchone()
+        rows = c.execute(sql + " ORDER BY p.eu_budget DESC LIMIT 100 OFFSET ?", args + [(page - 1) * 100]).fetchall()
+        top = c.execute("""SELECT beneficiary_id, beneficiary_name, count(*) n, sum(eu_budget) total,
+                             (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=beneficiary_id) score
+                           FROM eu_projects WHERE beneficiary_id LIKE 'c:%' GROUP BY beneficiary_id ORDER BY total DESC LIMIT 15""").fetchall()
+    return render(request, "eufunds.html", rows=rows, total=total, q=q, flagged=flagged, period=period, page=page, top=top)
 
 
 @app.get("/peps", response_class=HTMLResponse)
@@ -355,13 +408,6 @@ def case_export(cid: int):
 
 # ---------- документи ----------
 
-def extract_text(name, data):
-    if name.lower().endswith(".pdf"):
-        from pypdf import PdfReader
-        return "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(data)).pages)
-    return data.decode("utf-8", "replace")
-
-
 def find_entities(c, text):
     """ЕИК в текста и имена на известни фирми/лица (поредици от 2-4 думи с главни букви)."""
     hits = {}
@@ -390,16 +436,16 @@ async def docs_upload(file: UploadFile = File(...), case_id: str = Form("")):
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "Файлът е над 20 MB")
-    if not (file.filename or "").lower().endswith((".pdf", ".txt", ".csv", ".html", ".htm", ".md")):
-        raise HTTPException(400, "Поддържат се PDF и текстови файлове")
+    if not (file.filename or "").lower().endswith((".pdf", ".txt", ".csv", ".html", ".htm", ".md") + ocr.IMAGE_EXT):
+        raise HTTPException(400, "Поддържат се PDF, снимки (PNG, JPG, TIFF) и текстови файлове")
     try:
-        text = extract_text(file.filename, data)
+        text, note = await run_in_threadpool(ocr.extract, file.filename, data)  # OCR е бавен: не блокираме сървъра
     except Exception as ex:
         raise HTTPException(400, f"Файлът не може да се прочете: {ex}")
     with conn() as c:
         cid = int(case_id) if case_id.isdigit() else None
-        did = c.execute("INSERT INTO docs(case_id, filename, uploaded, text) VALUES(?, ?, ?, ?)",
-                        (cid, file.filename, now(), text)).lastrowid
+        did = c.execute("INSERT INTO docs(case_id, filename, uploaded, text, note) VALUES(?, ?, ?, ?, ?)",
+                        (cid, file.filename, now(), text, note)).lastrowid
         hits = find_entities(c, text)
         c.executemany("INSERT INTO doc_hits VALUES(?, ?, ?)", [(did, e, m) for e, m in hits.items()])
         if cid:

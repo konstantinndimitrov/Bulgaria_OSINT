@@ -2,7 +2,7 @@
   --bg: #080b0e; --panel: #0f1418; --panel2: #141b21; --line: #1f2a32; --line2: #2a3843;
   --text: #d9e4ea; --muted: #7f929d; --accent: #3dffa2; --accent-dim: #1c6b4a;
   --company: #f2b134; --person: #4fb3ff; --offshore: #ff5c8a; --pep: #b98cff; --danger: #ff4d4d; --warn: #ffb020;
-  --own: #f2b134; --mgmt: #4f8fbf; --contract: #3dffa2; --match: #b98cff; --debt: #8a6d5a;
+  --own: #f2b134; --mgmt: #4f8fbf; --contract: #3dffa2; --match: #b98cff; --debt: #8a6d5a; --donation: #ff7ac6; --party: #ff7ac6;
   --mono: "IBM Plex Mono", ui-monospace, monospace; --sans: "IBM Plex Sans", system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -104,6 +104,13 @@ section > .tbl, .tab > .tbl { display: block; overflow-x: auto; }
 .tag.company { background: color-mix(in srgb, var(--company) 18%, transparent); color: var(--company); }
 .tag.person { background: color-mix(in srgb, var(--person) 18%, transparent); color: var(--person); }
 .tag.offshore { background: color-mix(in srgb, var(--offshore) 18%, transparent); color: var(--offshore); }
+.tag.party { background: color-mix(in srgb, var(--party) 18%, transparent); color: var(--party); }
+.dot.party { background: var(--party); border-radius: 2px; }
+.ln.donation { border-color: var(--donation); }
+.g-donation input { accent-color: var(--donation); }
+.hop.g-donation { border-color: var(--donation); }
+.chip.f-donor, .chip.f-donor_money, .chip.f-pep_money { border-color: var(--donation); color: var(--donation); }
+.chip.f-eu_new { border-color: var(--warn); color: var(--warn); }
 .risk { font: 600 12px var(--mono); padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
 .risk.r1 { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
 .risk.r2 { background: color-mix(in srgb, var(--danger) 18%, transparent); color: #ff8a8a; }
