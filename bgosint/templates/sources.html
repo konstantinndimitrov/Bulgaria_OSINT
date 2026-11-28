@@ -6,7 +6,10 @@
   <thead><tr><th>Източник</th><th>Какво дава</th><th>Състояние</th><th>Лиценз</th></tr></thead>
   <tr><td><b>Търговски регистър</b><div class="small"><a href="https://data.egov.bg/organisation/dataset/2df0c2af-e769-4397-be33-fcbe269806f3" target="_blank" rel="noopener">data.egov.bg, Агенция по вписванията</a></div></td>
     <td>Дневни промени: фирми, собственици, управители, прехвърляния на дялове, запори, офшорен контрол. ЕГН са заменени с хеш.</td>
-    <td>{{ tr_files }} дневни файла, до {{ meta.tr_last_file or '—' }}; {{ counts.get('ТР', 0) }} връзки</td><td>CC0</td></tr>
+    <td>{{ tr_files }} дневни файла, до {{ meta.tr_last_file or '—' }}; {{ counts.get('ТР', 0) }} връзки
+      {% if meta.tr_missing %}<div class="note small">Липсващи дни (порталът връща HTML вместо данни): {{ meta.tr_missing }}.
+        Промените от тези дни не са в базата.</div>{% endif %}
+      <div class="muted small">Историята преди 2021 г. не е налична: архивите по тримесечия 2008–2020 на портала не се свалят.</div></td><td>CC0</td></tr>
   <tr><td><b>ТР портал</b><div class="small">portal.registryagency.bg</div></td>
     <td>Актуалното състояние на една фирма, при натискане на „Актуално от ТР“ в профила.</td><td>при поискване</td><td>публичен регистър</td></tr>
   <tr><td><b>TED</b><div class="small"><a href="https://ted.europa.eu" target="_blank" rel="noopener">Официален вестник на ЕС</a></div></td>

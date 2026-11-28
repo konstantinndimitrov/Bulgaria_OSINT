@@ -66,6 +66,18 @@ def test_file_dates():
     from bgosint.tr_download import title_day
     assert title_day("&nbsp;–&nbsp;Търговски регистър 23.08.2023г.") == "2023-08-23"
     assert title_day("&nbsp;–&nbsp;20210105") == "2021-01-05"
+    assert title_day("1;&nbsp;Търговски регистър 2020-10-12 г.") == ""  # архив за тримесечие, не ден
+
+
+def test_broken_file_stops_import(tmp_path):
+    """HTML вместо XML: импортът спира преди него, за да не се внесат по-новите промени без по-старите."""
+    (tmp_path / "20240101.xml").write_text(Path(FIX / "2024/01/20240115.xml").read_text("utf-8"), "utf-8")
+    (tmp_path / "20240102.xml").write_text("<!DOCTYPE html><html></html>", "utf-8")
+    (tmp_path / "20240103.xml").write_text(Path(FIX / "2024/03/20240301.xml").read_text("utf-8"), "utf-8")
+    c = db.connect(str(tmp_path / "t.db"))
+    with pytest.raises(SystemExit):
+        ingest_tr.run(tmp_path, c)
+    assert db.get_meta(c)["tr_imported"] == "20240101.xml"
 
 
 def test_search(conn):

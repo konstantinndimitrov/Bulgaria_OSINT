@@ -13,15 +13,23 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import net
-from .ingest_tr import day_from_digits
+from .ingest_tr import day_from_digits, is_xml
 
 DATASET = "https://data.egov.bg/organisation/dataset/2df0c2af-e769-4397-be33-fcbe269806f3"
 DOWNLOAD = "https://data.egov.bg/resource/download/{}/xml"
 ITEM = re.compile(r"resourceView/([0-9a-f-]{36})[^\"]*\">.*?class=\"version\">([^<]*)<", re.S)
 
 
+def is_quarter_archive(title):
+    """„Търговски регистър 2020-10-12 г.“ = архив за тримесечие (10-12.2020). Архивите 2008-2020 на портала
+    връщат HTML вместо ZIP (има подаден сигнал на data.egov.bg), затова не ги сваляме."""
+    return bool(re.search(r"\d{4}-\d{2}-\d{2}", title))
+
+
 def title_day(title):
     """„Търговски регистър 23.08.2023г.“ или „20210105“ -> ISO дата."""
+    if is_quarter_archive(title):
+        return ""
     m = re.search(r"(\d{2})\.(\d{2})\.(\d{4})", title)
     if m:
         return f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
@@ -30,28 +38,29 @@ def title_day(title):
 
 
 def listing(page):
-    """[(id, ISO дата), ...] за една страница от списъка."""
+    """([(id, ISO дата), ...], брой ресурси на страницата). Архивите по тримесечия се пропускат."""
     html = net.get(f"{DATASET}?rpage={page}")[0].decode("utf-8", "replace")
-    out = []
-    for rid, title in ITEM.findall(html):
+    found, out = ITEM.findall(html), []
+    for rid, title in found:
         day = title_day(title)
         if day and rid not in (r for r, _ in out):
             out.append((rid, day))
-    return out
+    return out, len(found)
 
 
 def plan(since):
-    """Всички ресурси с дата >= since, от най-новия към най-стария."""
-    items, page = [], 1
+    """Всички дневни ресурси с дата >= since. Минава през всички страници: списъкът не е строго подреден
+    (между дневните файлове има архиви по тримесечия)."""
+    items, page = {}, 1
     while True:
-        rows = listing(page)
-        if not rows:
+        rows, n = listing(page)
+        if not n:
             break
-        items += [r for r in rows if r[1] >= since]
-        if min(d for _, d in rows) < since:
-            break
+        for rid, day in rows:
+            if day >= since:
+                items.setdefault(day, rid)  # при повтаряща се дата пазим първия (най-новия) ресурс
         page += 1
-    return items
+    return sorted(((rid, day) for day, rid in items.items()), key=lambda x: x[1], reverse=True)
 
 
 def run(dest="data/tr", days=30, since=None, workers=4):
@@ -60,12 +69,20 @@ def run(dest="data/tr", days=30, since=None, workers=4):
     index_path = dest / "index.json"
     index = json.loads(index_path.read_text("utf-8")) if index_path.exists() else {}
     since = since or (date.today() - timedelta(days=days)).isoformat()
+    for f in dest.glob("*.xml"):  # повредени от предишно сваляне (HTML вместо XML): изтриваме, за да се свалят наново
+        if not is_xml(f):
+            print("повреден файл, ще се свали отново:", f.name, file=sys.stderr)
+            f.unlink()
     todo = [(rid, day) for rid, day in plan(since) if not (dest / f"{day.replace('-', '')}.xml").exists()]
     print(f"ТР: {len(todo)} файла за сваляне от {since}, {workers} паралелни връзки", file=sys.stderr)
     lock, done, failed = threading.Lock(), 0, []
 
     def fetch(rid, day):
-        net.download(DOWNLOAD.format(rid), dest / f"{day.replace('-', '')}.xml")
+        f = dest / f"{day.replace('-', '')}.xml"
+        net.download(DOWNLOAD.format(rid), f)
+        if not is_xml(f):
+            f.unlink()
+            raise ValueError("сървърът върна HTML вместо XML")
         return rid, day
 
     with ThreadPoolExecutor(workers) as pool:
@@ -83,7 +100,8 @@ def run(dest="data/tr", days=30, since=None, workers=4):
                 index_path.write_text(json.dumps(index, indent=0), "utf-8")
                 done += 1
             print(f"свален {day}  ({done}/{len(todo)})", file=sys.stderr)
-    print(f"ТР: свалени {done} файла в {dest}" + (f"; неуспешни {len(failed)}: пуснете командата отново" if failed else ""),
+    # дни, които порталът не дава: импортът продължава без тях, а пропуските се показват на страница „Източници“
+    (dest / "missing.json").write_text(json.dumps(sorted(failed)), "utf-8")
+    print(f"ТР: свалени {done} файла в {dest}"
+          + (f"; липсват {len(failed)} дни (порталът връща HTML): {', '.join(sorted(failed))}" if failed else ""),
           file=sys.stderr)
-    if failed:
-        raise SystemExit("Някои файлове не се свалиха; импортът е спрян, за да не се внесе история с дупки.")

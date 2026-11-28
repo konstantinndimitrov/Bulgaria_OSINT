@@ -4,6 +4,7 @@
 Erase без съдържание заличава цялото поле (напр. всички съдружници).
 Употреба: python -m bgosint tr-import <папка|файл>
 """
+import json
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -237,6 +238,13 @@ def file_day(path):
     return day_from_digits(m.group(1)) if m else ""
 
 
+def is_xml(path):
+    """data.egov.bg понякога връща HTML страница вместо данните."""
+    with open(path, "rb") as f:
+        head = f.read(200).lstrip(b"\xef\xbb\xbf \r\n\t")
+    return head.startswith(b"<?xml") or head.startswith(b"<Message")
+
+
 def import_file(conn, path, imp=None):
     path = Path(path)
     day = file_day(path)
@@ -255,15 +263,32 @@ def run(path, conn):
     root = Path(path)
     # по дата: заличаванията след вписванията; файлове без дата в името се пропускат
     files = sorted((f for f in root.rglob("*.xml") if file_day(f)), key=file_day) if root.is_dir() else [root]
+    missing = root / "missing.json" if root.is_dir() else None
+    if missing and missing.exists():
+        db.set_meta(conn, "tr_missing", ",".join(json.loads(missing.read_text("utf-8"))))
     done = set((db.get_meta(conn).get("tr_imported") or "").split(","))
-    imp = Importer(conn)
+    imp, broken = Importer(conn), []
     for f in files:
         if f.name in done:
             continue
-        import_file(conn, f, imp)
+        # повреден файл: спираме, за да не се внесат по-новите промени преди него (редът е важен)
+        if not is_xml(f):
+            broken.append(f.name)
+            break
+        try:
+            import_file(conn, f, imp)
+        except ET.ParseError as ex:
+            conn.rollback()
+            broken.append(f"{f.name} ({ex})")
+            break
         done.add(f.name)
         db.set_meta(conn, "tr_imported", ",".join(sorted(done - {""})))
         conn.commit()
         print("ТР", f.name, file=sys.stderr)
     if imp.unknown:
         print("непознати роли (записани с техническото име):", imp.unknown, file=sys.stderr)
+    if broken:
+        db.set_meta(conn, "tr_broken", ",".join(broken))
+        conn.commit()
+        raise SystemExit(f"Импортът е спрян при повреден файл {broken[0]}. Свалете го отново с tr-download "
+                         "и пуснете командата пак: внесеното досега се пази.")
