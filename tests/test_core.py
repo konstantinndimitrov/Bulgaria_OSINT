@@ -52,6 +52,9 @@ def test_file_dates():
     assert ingest_tr.day_from_digits("26112026") == "2026-11-26"
     assert ingest_tr.day_from_digits("20112026") == "2026-11-20"  # 20-ти, не 2011 г.
     assert ingest_tr.file_day("trgovski-registr-01012021.xml") == "2021-01-01"
+    from bgosint.tr_download import title_day
+    assert title_day("&nbsp;–&nbsp;Търговски регистър 23.08.2023г.") == "2023-08-23"
+    assert title_day("&nbsp;–&nbsp;20210105") == "2021-01-05"
 
 
 def test_search(conn):

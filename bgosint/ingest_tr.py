@@ -253,7 +253,8 @@ def import_file(conn, path, imp=None):
 
 def run(path, conn):
     root = Path(path)
-    files = sorted(root.rglob("*.xml"), key=file_day) if root.is_dir() else [root]  # по дата: заличаванията след вписванията
+    # по дата: заличаванията след вписванията; файлове без дата в името се пропускат
+    files = sorted((f for f in root.rglob("*.xml") if file_day(f)), key=file_day) if root.is_dir() else [root]
     done = set((db.get_meta(conn).get("tr_imported") or "").split(","))
     imp = Importer(conn)
     for f in files:
