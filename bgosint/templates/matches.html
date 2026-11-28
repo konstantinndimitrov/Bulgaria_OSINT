@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Съвпадения · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Съвпадения по име (≈)</h1>
+<p class="muted">Връзки между политически лица, дарители, ICIJ и Търговския регистър, създадени автоматично по име.
+  Увереността идва от това колко рядко е името в ТР и дали е пълно (три имена или фирма). Потвърдете или отхвърлете:
+  решението важи веднага и при всички следващи импорти, а флаговете се преизчисляват.</p>
+<form class="card filters" action="/matches">
+  <input name="q" value="{{ q }}" placeholder="Име" aria-label="Име">
+  <select name="status" aria-label="Състояние">
+    {% for k, v in {'': 'всички', 'open': 'непроверени', 'confirmed': 'потвърдени'}.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <label class="ctl">увереност до <input type="number" name="max_conf" value="{{ max_conf }}" min="0" max="100" step="5"></label>
+  <button>Филтрирай</button>
+</form>
+<table class="tbl">
+  <thead><tr><th>Външен източник</th><th></th><th>В Търговския регистър</th><th class="num">Увереност</th><th>Решение</th></tr></thead>
+  {% for r in rows %}
+  <tr><td>{{ m.ent(r.src, r.sname, r.skind) }}{% if r.tags %}<div class="small muted">{{ r.tags }}</div>{% endif %}<div class="small mono muted">{{ r.source }}</div></td>
+    <td>≈</td>
+    <td>{{ m.ent(r.dst, r.tname, r.tkind) }}<div class="small muted">{{ r.roles }} роли в ТР</div></td>
+    <td class="num">{{ m.conf(r.confidence) }}</td>
+    <td>{{ m.decide(r.src, r.dst, r.status) }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Няма съвпадения по тези критерии.</td></tr>{% endfor %}
+</table>
+{% if rejected %}
+<h2>Отхвърлени (няма да се създадат отново)</h2>
+<table class="tbl">{% for d in rejected %}<tr><td>{{ d.sname or d.ext_id }} ≠ {{ d.tname or d.tr_id }}</td><td class="mono muted small">{{ d.decided }}</td>
+  <td>{{ m.decide(d.ext_id, d.tr_id, 'rejected') }}</td></tr>{% endfor %}</table>
+{% endif %}
+{% endblock %}

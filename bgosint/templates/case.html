@@ -5,6 +5,7 @@
   <div><p class="crumbs"><a href="/cases">Казуси</a> / #{{ case.id }} · създаден {{ case.created[:10] }}</p>
     <h1>{{ case.title }}</h1>{% if case.description %}<p>{{ case.description }}</p>{% endif %}</div>
   <div class="actions">
+    <a class="btn" href="/cases/{{ case.id }}/report">📄 Доклад с хронология</a>
     <a class="btn ghost" href="/cases/{{ case.id }}/export.json">⤓ Експорт JSON</a>
     <button class="ghost" onclick="window.print()">⎙ Печат</button>
   </div>
@@ -44,5 +45,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
-<script src="/static/graph.js?v=6"></script>
+<script src="/static/graph.js?v=7"></script>
 {% endblock %}

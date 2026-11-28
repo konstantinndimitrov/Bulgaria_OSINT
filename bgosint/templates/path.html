@@ -19,6 +19,7 @@
 </form>
 
 {% if steps %}
+<p><a class="btn" href="/path/report?{{ request.query_params }}">📄 Доклад с хронология</a></p>
 <div class="grid2 path-result">
   <ol class="chain card">
     {% for node, link in steps %}
@@ -37,5 +38,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
-<script src="/static/graph.js?v=6"></script>
+<script src="/static/graph.js?v=7"></script>
 {% endblock %}

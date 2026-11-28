@@ -10,6 +10,13 @@
       <Funds FieldOperation="Add" FieldIdent="00310" FieldEntryDate="2024-01-15T09:00:00" currency="EUR">2556</Funds>
     </SubDeed>
   </Deed>
+  <Deed DeedStatus="N" CompanyName="ДЕЛТА ТЕСТ" UIC="444444444" LegalForm="EOOD">
+    <SubDeed SubUICType="MainCircumstances">
+      <Seat FieldOperation="Add" FieldIdent="00050" FieldEntryDate="2024-01-15T09:00:00"><Address><Country>БЪЛГАРИЯ</Country><SettlementEKATTE>68134</SettlementEKATTE><Settlement>гр. София</Settlement><Street>ул. Тестова</Street><StreetNumber>1</StreetNumber></Address></Seat>
+      <SoleCapitalOwner FieldOperation="Add" FieldIdent="00230" FieldEntryDate="2024-01-15T09:00:00"><Subject><Indent>hashP</Indent><Name>ЙОРДАН ДИМИТРОВ УЗУНОВ</Name><IndentType>EGN</IndentType></Subject></SoleCapitalOwner>
+      <Managers FieldOperation="Add" FieldIdent="00070" FieldEntryDate="2024-01-15T09:00:00"><Manager><Person><Indent>hashS</Indent><Name>ДИМИТЪР ЙОРДАНОВ УЗУНОВ</Name><IndentType>EGN</IndentType></Person></Manager></Managers>
+    </SubDeed>
+  </Deed>
   <Deed DeedStatus="N" CompanyName="БЕТА ХОЛДИНГ" UIC="222222222" LegalForm="AD">
     <SubDeed SubUICType="MainCircumstances">
       <BoardOfDirectors FieldOperation="Add" FieldIdent="00090" FieldEntryDate="2024-01-15T09:00:00"><Director><Subject><Indent>hashB</Indent><Name>ПЕТЪР ПРИМЕРОВ</Name><IndentType>EGN</IndentType></Subject></Director></BoardOfDirectors>

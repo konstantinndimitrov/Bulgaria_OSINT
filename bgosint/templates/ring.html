@@ -6,6 +6,10 @@
 <div class="grid-side">
   <div class="panel"><div class="graph-wrap"><div id="graph"></div><aside id="node-info" class="node-info" hidden></aside></div>{{ m.legend() }}</div>
   <section class="card scroll">
+    {% if brokers %}<h2>Посредници</h2>
+    <p class="muted small">Лица, през които минават най-много пътища в обръча. „Ключово“ = без него обръчът се разпада на части.</p>
+    <table class="tbl">{% for b in brokers %}<tr><td>{{ m.ent(b.entity_id, b.name, 'person') }}{% if b.articulation %} <span class="chip">ключово</span>{% endif %}</td>
+      <td class="num mono">{{ b.score }}</td></tr>{% endfor %}</table>{% endif %}
     <h2>Членове</h2>
     <table class="tbl">{% for e in members %}<tr><td>{{ m.ent(e.id, e.name, e.kind, e.score) }}</td></tr>{% endfor %}</table>
   </section>
@@ -14,5 +18,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
-<script src="/static/graph.js?v=6"></script>
+<script src="/static/graph.js?v=7"></script>
 {% endblock %}

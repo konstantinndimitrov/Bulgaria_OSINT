@@ -14,6 +14,20 @@
 {% for c in (s or '').split(',') if c %}<span class="chip f-{{ c }}">{{ FLAG_NAMES.get(c, c) }}</span>{% endfor %}
 {%- endmacro %}
 
+{% macro conf(c) -%}
+{% if c %}<span class="conf c{{ 3 if c >= 100 else (2 if c >= 60 else 1) }}" title="Увереност на съвпадението">{{ '✓ потвърдено' if c >= 100 else c ~ '%' }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro decide(ext, tr, status) -%}
+<form method="post" action="/match/decide" class="decide">
+  <input type="hidden" name="ext_id" value="{{ ext }}"><input type="hidden" name="tr_id" value="{{ tr }}">
+  {% if status %}<span class="muted small">{{ {'confirmed': 'потвърдено', 'rejected': 'отхвърлено'}.get(status, status) }}</span>
+    <button class="link" name="status" value="reset" title="Отмени решението">↺</button>
+  {% else %}<button class="ok" name="status" value="confirmed" title="Същото лице е">✓ Същото</button>
+    <button class="no" name="status" value="rejected" title="Различни лица">✕ Различно</button>{% endif %}
+</form>
+{%- endmacro %}
+
 {% macro uic(id) -%}{% if id.startswith('c:') %}<span class="mono muted">ЕИК {{ id[2:] }}</span>{% endif %}{%- endmacro %}
 
 {% macro graph_controls(min_year, show_depth=True) -%}
@@ -35,6 +49,6 @@
   <span><i class="dot company"></i>фирма</span><span><i class="dot person"></i>лице</span><span><i class="dot offshore"></i>офшор / ICIJ</span>
   <span><i class="dot pep"></i>ПЕП</span><span><i class="dot party"></i>партия</span><span><i class="ring-hint"></i>рисков (⚑)</span>
   <span><i class="ln own"></i>собственост</span><span><i class="ln mgmt"></i>управление</span><span><i class="ln contract"></i>поръчка</span>
-  <span><i class="ln donation"></i>дарение</span><span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln ended"></i>заличена</span>
+  <span><i class="ln donation"></i>дарение</span><span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln family"></i>≈ роднина</span><span><i class="ln ended"></i>заличена</span>
 </div>
 {%- endmacro %}

@@ -67,7 +67,7 @@ def store(conn, eid, title, rows, idx_p=None, idx_c=None):
         db.upsert_entity(conn, pid, "party", party, source)
         conn.execute("INSERT OR IGNORE INTO tags VALUES(?, 'партия', '', 'ЕРИК')", (pid,))
         total = f"{amount + value:,.2f} €".replace(",", " ")
-        if conn.execute("INSERT OR IGNORE INTO links VALUES(?, ?, ?, ?, NULL, ?, NULL, ?)",
+        if conn.execute("INSERT OR IGNORE INTO links(src, dst, role, since, until, source, field, note) VALUES(?, ?, ?, ?, NULL, ?, NULL, ?)",
                         (did, pid, ROLE, d, source, f"{total} ({row.get('donationType') or ''}), {title}")).rowcount:
             conn.execute("INSERT INTO events VALUES(?, ?, 'donation', ?, ?)", (did, d, f"дарение {total} за {party}", source))
         # само пълно име от 3 части или фирма: „Георги Иванов“ съвпада с твърде много хора, за да е полезно

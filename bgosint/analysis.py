@@ -4,6 +4,8 @@ from collections import defaultdict
 
 import networkx as nx
 
+from . import family, procurement
+from .family import PARENT_ROLE, SIBLING_ROLE
 from .ingest_tr import OWNER_ROLES
 from .match import MATCH_ROLE
 from .ted import ROLE as CONTRACT_ROLE
@@ -32,7 +34,24 @@ FLAG_NAMES = {
     "donor_money": "Дарител получава обществени пари",
     "pep_money": "ПЕП-свързана фирма получава обществени пари",
     "eu_new": "Нова фирма получава еврофондове",
+    "family_transfer": "Собственост, прехвърлена на роднина",
+    "pep_family": "Роднина на ПЕП е собственик или управител",
+    "collusion": "Свързани фирми участват една срещу друга",
+    "bid_rotation": "Редуване на победите в поръчки",
+    "cover_bidder": "Фиктивен участник в поръчки",
+    "concentration": "Доминира поръчките на възложител",
+    "single_bid_pair": "Повтарящи се поръчки с една оферта от един възложител",
+    "donation_then_contract": "Поръчка до година след дарение",
 }
+
+
+def conf_text(c):
+    return "потвърдено" if (c or 0) >= 100 else f"увереност {c or '?'}%"
+
+
+def conf_weight(base, c):
+    """Слабо съвпадение тежи по-малко: под 60% теглото пада с 2."""
+    return base if (c or 0) >= 60 else max(1, base - 2)
 
 
 def compute_flags(conn):
@@ -41,21 +60,44 @@ def compute_flags(conn):
 
     # ПЕП и списъци: фирми, в които възможно съвпадащо лице има действаща роля
     for r in conn.execute(f"""
-        SELECT DISTINCT l2.dst cid, t.tag, t.detail, e.name FROM tags t
+        SELECT DISTINCT l2.dst cid, t.tag, t.detail, e.name, m.confidence c FROM tags t
         JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}'
-        JOIN links l2 ON l2.src = m.dst AND l2.until IS NULL AND l2.role != '{CONTRACT_ROLE}'
+        JOIN links l2 ON l2.src = m.dst AND l2.until IS NULL AND l2.role != '{CONTRACT_ROLE}' AND l2.role NOT LIKE '≈%'
         JOIN entities e ON e.id = t.entity_id
         WHERE t.tag IN ('ПЕП', 'списък за финансиране на тероризма')""").fetchall():
         if r["tag"] == "ПЕП":
-            add(r["cid"], "pep", f"{r['name']} ({r['detail']}), съвпадение по име", 4)
+            add(r["cid"], "pep", f"{r['name']} ({r['detail']}), съвпадение по име, {conf_text(r['c'])}", conf_weight(4, r["c"]))
         else:
-            add(r["cid"], "terror", f"{r['name']}, съвпадение по име", 6)
-    for r in conn.execute(f"""SELECT DISTINCT m.dst, t.tag, t.detail FROM tags t JOIN links m ON m.src = t.entity_id
+            add(r["cid"], "terror", f"{r['name']}, съвпадение по име, {conf_text(r['c'])}", conf_weight(6, r["c"]))
+    for r in conn.execute(f"""SELECT DISTINCT m.dst, t.tag, t.detail, m.confidence c FROM tags t JOIN links m ON m.src = t.entity_id
                                AND m.role = '{MATCH_ROLE}' WHERE t.tag IN ('ПЕП', 'списък за финансиране на тероризма')""").fetchall():
-        add(r["dst"], "pep" if r["tag"] == "ПЕП" else "terror", f"{r['detail']}, съвпадение по име", 4 if r["tag"] == "ПЕП" else 6)
-    for r in conn.execute(f"""SELECT DISTINCT m.dst, e.name FROM links m JOIN entities e ON e.id = m.src
+        pep = r["tag"] == "ПЕП"
+        add(r["dst"], "pep" if pep else "terror", f"{r['detail']}, съвпадение по име, {conf_text(r['c'])}",
+            conf_weight(4 if pep else 6, r["c"]))
+    for r in conn.execute(f"""SELECT DISTINCT m.dst, e.name, m.confidence c FROM links m JOIN entities e ON e.id = m.src
                                WHERE m.role = '{MATCH_ROLE}' AND m.src LIKE 'icij:%'""").fetchall():
-        add(r["dst"], "offshore_leaks", f"{r['name']}, съвпадение по име", 3)
+        add(r["dst"], "offshore_leaks", f"{r['name']}, съвпадение по име, {conf_text(r['c'])}", conf_weight(3, r["c"]))
+    # роднини: собственост, прехвърлена между роднини (единият излиза, другият влиза до 90 дни)
+    owner_roles = ",".join(f"'{x}'" for x in OWNER_ROLES)
+    for r in conn.execute(f"""
+        SELECT DISTINCT a.dst cid, ea.name an, eb.name bn, a.until, b.since FROM links f
+        JOIN links a ON a.src IN (f.src, f.dst) AND a.role IN ({owner_roles}) AND a.until IS NOT NULL
+        JOIN links b ON b.dst = a.dst AND b.src IN (f.src, f.dst) AND b.src != a.src AND b.role IN ({owner_roles})
+             AND b.since BETWEEN date(a.until, '-90 days') AND date(a.until, '+90 days')
+        JOIN entities ea ON ea.id = a.src JOIN entities eb ON eb.id = b.src
+        WHERE f.role IN ('{PARENT_ROLE}', '{SIBLING_ROLE}')""").fetchall():
+        add(r["cid"], "family_transfer", f"{r['an']} излиза ({r['until']}), {r['bn']} влиза ({r['since']}); "
+                                         "възможни роднини по имената", 2)
+    # роднина на ПЕП с действаща роля на собственик или управител
+    for r in conn.execute(f"""
+        SELECT DISTINCT l.dst cid, pep.name pn, rel.name rn FROM tags t
+        JOIN entities pep ON pep.id = t.entity_id
+        JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}'
+        JOIN links f ON f.role IN ('{PARENT_ROLE}', '{SIBLING_ROLE}') AND m.dst IN (f.src, f.dst)
+        JOIN entities rel ON rel.id = CASE WHEN f.src = m.dst THEN f.dst ELSE f.src END
+        JOIN links l ON l.src = rel.id AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител')
+        WHERE t.tag = 'ПЕП'""").fetchall():
+        add(r["cid"], "pep_family", f"{r['rn']} е възможен роднина на {r['pn']} (ПЕП); двойно съвпадение по имена", 2)
     # офшорен контрол или собственик от офшорна юрисдикция
     for r in conn.execute("SELECT entity_id FROM tags WHERE tag='офшорен контрол'").fetchall():
         add(r["entity_id"], "offshore", "вписана офшорна фирма с контрол", 4)
@@ -126,7 +168,11 @@ def compute_flags(conn):
                              WHERE e.registered IS NOT NULL AND p.start BETWEEN e.registered AND date(e.registered, '+180 days')
                              GROUP BY p.beneficiary_id""").fetchall():
         add(r["beneficiary_id"], "eu_new", f"вписана {r['registered']}, проект от {r['s']}", 3)
-    # един ред на флаг за обект: подробностите се събират, теглото се брои веднъж
+    collapse_flags(conn)
+
+
+def collapse_flags(conn):
+    """Един ред на флаг за обект: подробностите се събират, теглото се брои веднъж."""
     conn.execute("""CREATE TEMP TABLE f2 AS SELECT entity_id, code, group_concat(DISTINCT detail) detail, max(weight) weight
                     FROM flags GROUP BY entity_id, code""")
     conn.execute("DELETE FROM flags")
@@ -173,8 +219,39 @@ def compute_rings(conn, min_companies=3):
                       sum(score[n] for n in comp), sum(value[n] for n in comp)))
     conn.commit()
     print(f"обръчи: {len(ranked)}; изключени хъбове: {len(hubs)}", file=sys.stderr)
+    return g, ranked
+
+
+def compute_brokers(conn, g, rings, max_size=400):
+    """Посредници: лица, през които минават пътищата в обръча (betweenness) или чието премахване го разделя."""
+    conn.execute("DELETE FROM brokers")
+    for i, comp in enumerate(rings, 1):
+        if len(comp) > max_size:
+            continue  # shortcut: за много големи групи betweenness е бавен; там посредниците не се изчисляват
+        sub = g.subgraph(comp)
+        cut = set(nx.articulation_points(sub))
+        bc = nx.betweenness_centrality(sub, normalized=True)
+        for n, s in bc.items():
+            if n.startswith("p:") and (s >= 0.1 or n in cut):
+                conn.execute("INSERT INTO brokers VALUES(?, ?, ?, ?)", (n, i, round(s, 3), int(n in cut)))
+    conn.commit()
+
+
+def procurement_flags(conn):
+    procurement.run(conn, lambda eid, code, detail, w: conn.execute("INSERT INTO flags VALUES(?, ?, ?, ?)",
+                                                                   (eid, code, detail, w)))
+    collapse_flags(conn)
+
+
+def refresh_flags(conn):
+    """След решение на журналист: само флаговете, без обръчите (по-бързо)."""
+    compute_flags(conn)
+    procurement_flags(conn)
 
 
 def run(conn):
+    family.run(conn)
     compute_flags(conn)
-    compute_rings(conn)
+    g, rings = compute_rings(conn)
+    procurement_flags(conn)
+    compute_brokers(conn, g, rings)

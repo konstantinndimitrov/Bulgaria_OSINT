@@ -6,6 +6,11 @@
       <Managers FieldOperation="Erase" FieldIdent="00070" FieldEntryDate="2024-03-01T09:00:00"><Manager><Person><Indent>hashA</Indent><Name>ИВАН ТЕСТОВ</Name><IndentType>EGN</IndentType></Person></Manager></Managers>
     </SubDeed>
   </Deed>
+  <Deed DeedStatus="N" CompanyName="ДЕЛТА ТЕСТ" UIC="444444444" LegalForm="EOOD">
+    <SubDeed SubUICType="MainCircumstances">
+      <SoleCapitalOwner FieldOperation="Add" FieldIdent="00230" FieldEntryDate="2024-03-01T09:00:00"><Subject><Indent>hashS</Indent><Name>ДИМИТЪР ЙОРДАНОВ УЗУНОВ</Name><IndentType>EGN</IndentType></Subject></SoleCapitalOwner>
+    </SubDeed>
+  </Deed>
   <Deed DeedStatus="N" CompanyName="БЕТА ХОЛДИНГ ГРУП" UIC="222222222" LegalForm="AD">
     <SubDeed SubUICType="MainCircumstances">
       <Partners FieldOperation="Erase" FieldIdent="00190" FieldEntryDate="2024-03-01T09:00:00"/>

@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const KIND = { company: "фирма", person: "лице", offshore: "офшор", party: "партия" };
 
 function style() {
-  const g = { own: css("--own"), mgmt: css("--mgmt"), contract: css("--contract"), match: css("--match"), debt: css("--debt"), donation: css("--donation") };
+  const g = { own: css("--own"), mgmt: css("--mgmt"), contract: css("--contract"), match: css("--match"), debt: css("--debt"), donation: css("--donation"), family: css("--family") };
   return [
     { selector: "node", style: {
       label: "data(label)", color: css("--text"), "font-size": 11, "font-family": "IBM Plex Sans, sans-serif",
@@ -23,6 +23,8 @@ function style() {
       "text-outline-color": css("--bg"), "text-outline-width": 2, "line-color": g.mgmt, "target-arrow-color": g.mgmt } },
     ...Object.entries(g).map(([k, c]) => ({ selector: `edge[group = '${k}']`, style: { "line-color": c, "target-arrow-color": c } })),
     { selector: "edge[group = 'match']", style: { "line-style": "dotted", width: 2.5, "target-arrow-shape": "none" } },
+    { selector: "edge[group = 'family']", style: { "line-style": "dashed", width: 2 } },
+    { selector: "edge[confidence < 60]", style: { opacity: 0.55 } },
     { selector: "edge[until]", style: { "line-style": "dashed", opacity: 0.45 } },
     { selector: ".faded", style: { opacity: 0.12 } },
   ];

@@ -10,7 +10,8 @@ from . import db, net
 API = "https://api.ted.europa.eu/v3/notices/search"
 FIELDS = ["publication-number", "publication-date", "contract-conclusion-date", "buyer-name", "buyer-identifier",
           "winner-name", "winner-identifier", "result-value-notice", "tender-value", "tender-value-cur",
-          "received-submissions-type-val", "procedure-type", "classification-cpv", "notice-title"]
+          "received-submissions-type-val", "procedure-type", "classification-cpv", "notice-title",
+          "organisation-name-tenderer", "organisation-identifier-tenderer"]
 ROLE = "изпълнител по поръчка"
 BGN_PER_EUR = 1.95583
 
@@ -60,6 +61,17 @@ def parse(n):
         eid = entity_id(wid, wname)
         if eid and eid not in unique:
             unique[eid] = wname or wid
+    # всички участници (не само победителите): за откриване на фирми от един обръч, които „се състезават“
+    t_names = lang(n.get("organisation-name-tenderer")) or []
+    t_ids = n.get("organisation-identifier-tenderer") or []
+    if len(t_names) != len(t_ids):
+        t_ids = t_ids if len(t_names) == 0 else [None] * len(t_names)
+        t_names = t_names or [None] * len(t_ids)
+    bidders = dict(unique)
+    for tname, tid in zip(t_names, t_ids):
+        eid = entity_id(tid, tname)
+        if eid and eid not in bidders:
+            bidders[eid] = tname or tid
     out = []
     for i, (eid, wname) in enumerate(unique.items()):
         out.append(dict(
@@ -68,7 +80,8 @@ def parse(n):
             value=value / len(unique) if value else None,
             currency=currency, date=d, procedure=n.get("procedure-type"),
             bids=int(bids) if str(bids or "").isdigit() else None, cpv=first(n.get("classification-cpv")),
-            title=title, url=f"https://ted.europa.eu/bg/notice/-/detail/{pub}"))
+            title=title, url=f"https://ted.europa.eu/bg/notice/-/detail/{pub}",
+            bidders=bidders, winners=set(unique)))
     return out
 
 
@@ -95,11 +108,20 @@ def store(conn, contracts, idx=None):
         src = f"TED {c['notice']}"
         conn.execute("INSERT OR REPLACE INTO contracts VALUES(:id, :notice, :buyer_id, :buyer_name, :winner_id, "
                      ":winner_name, :value, :currency, :date, :procedure, :bids, :cpv, :title, :url)", c)
+        for bid, bname in c.get("bidders", {}).items():
+            if bid.startswith("f:") and idx.get(db.core_name(bname or "")):
+                bid = idx[db.core_name(bname)]
+            # обявление с няколко изпълнители се записва по веднъж за всеки: „спечелил“ остава, ако е спечелил поне веднъж
+            conn.execute("""INSERT INTO tenders VALUES(?, ?, ?, ?)
+                            ON CONFLICT(notice, bidder_id) DO UPDATE SET won = max(won, excluded.won)""",
+                         (c["notice"], bid, bname, int(bid == c["winner_id"] or bid in c.get("winners", ()))))
+            if bid.startswith(("c:", "f:")):
+                db.upsert_entity(conn, bid, "company", bname or bid, src)
         db.upsert_entity(conn, c["winner_id"], "company", c["winner_name"], src)
         if c["buyer_id"]:
             db.upsert_entity(conn, c["buyer_id"], "company", c["buyer_name"], src)
             conn.execute("INSERT OR IGNORE INTO tags VALUES(?, 'възложител', '', 'TED')", (c["buyer_id"],))
-            new = conn.execute("INSERT OR IGNORE INTO links VALUES(?, ?, ?, ?, NULL, ?, NULL, ?)",
+            new = conn.execute("INSERT OR IGNORE INTO links(src, dst, role, since, until, source, field, note) VALUES(?, ?, ?, ?, NULL, ?, NULL, ?)",
                                (c["winner_id"], c["buyer_id"], ROLE, c["date"], src,
                                 f"{c['value'] or 0:,.0f} {c['currency']}; оферти: {c['bids'] or '?'}")).rowcount
             if new:
@@ -111,6 +133,7 @@ def store(conn, contracts, idx=None):
 def reset(conn):
     """Изтрива внесените поръчки, за да се внесат наново (напр. след промяна в обработката)."""
     conn.execute("DELETE FROM contracts")
+    conn.execute("DELETE FROM tenders")
     conn.execute("DELETE FROM links WHERE role=?", (ROLE,))
     conn.execute("DELETE FROM events WHERE kind='contract'")
     conn.execute("""DELETE FROM entities WHERE id LIKE 'f:%' AND source LIKE 'TED %'

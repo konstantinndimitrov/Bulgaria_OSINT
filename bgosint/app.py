@@ -5,13 +5,13 @@ from contextlib import closing
 from datetime import date as Date, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import db, graph, ocr, tr_portal
+from . import analysis, db, graph, match, ocr, report, tr_portal
 from .analysis import FLAG_NAMES
 
 HERE = Path(__file__).parent
@@ -126,7 +126,16 @@ def entity(request: Request, eid: str):
             donated=c.execute("""SELECT d.* FROM donations d WHERE d.donor_id=? OR d.party_id=? OR d.donor_id IN
                                  (SELECT src FROM links WHERE dst=? AND role LIKE '≈%') ORDER BY date DESC LIMIT 500""",
                               (eid, eid, eid)).fetchall(),
+            decisions=match.decisions(c),
             ring=c.execute("SELECT ri.* FROM rings r JOIN ring_info ri USING(ring_id) WHERE r.entity_id=?", (eid,)).fetchone(),
+            broker=c.execute("SELECT * FROM brokers WHERE entity_id=? ORDER BY score DESC LIMIT 1", (eid,)).fetchone(),
+            suppliers=c.execute("""SELECT winner_id, winner_name, count(*) n, sum(value) v, sum(bids = 1) single
+                                   FROM contracts WHERE buyer_id=? GROUP BY winner_id ORDER BY v DESC LIMIT 15""",
+                                (eid,)).fetchall(),
+            bids=c.execute("""SELECT t.notice, t.won, c.date, c.buyer_name, c.title, c.url, c.winner_name,
+                                (SELECT count(*) FROM tenders x WHERE x.notice = t.notice) n
+                              FROM tenders t LEFT JOIN contracts c ON c.notice = t.notice AND c.id LIKE '%#0'
+                              WHERE t.bidder_id=? ORDER BY c.date DESC LIMIT 300""", (eid,)).fetchall(),
             watched=bool(c.execute("SELECT 1 FROM watch WHERE entity_id=?", (eid,)).fetchone()),
             cases=c.execute("SELECT * FROM cases ORDER BY id DESC").fetchall(),
             in_cases=c.execute("SELECT c.* FROM case_items i JOIN cases c ON c.id=i.case_id WHERE i.entity_id=?", (eid,)).fetchall(),
@@ -134,7 +143,100 @@ def entity(request: Request, eid: str):
             refreshed=request.query_params.get("refreshed"))
     ctx["won_total"] = sum(c["value"] or 0 for c in ctx["won"])
     ctx["eu_total"] = sum(p["eu_budget"] or 0 for p in ctx["eu"])
+    ctx["bought_total"] = sum(s["v"] or 0 for s in ctx["suppliers"])
     return render(request, "entity.html", **ctx)
+
+
+# ---------- съвпадения: потвърждаване от журналист ----------
+
+@app.post("/match/decide")
+def match_decide(request: Request, background: BackgroundTasks, ext_id: str = Form(...), tr_id: str = Form(...),
+                 status: str = Form(...)):
+    if status not in ("confirmed", "rejected", "reset"):
+        raise HTTPException(400, "Невалидно решение")
+    with conn() as c:
+        match.decide(c, ext_id, tr_id, status)
+    background.add_task(recompute_flags)  # флаговете зависят от съвпаденията
+    return back(request, f"/e/{tr_id}")
+
+
+def recompute_flags():
+    with conn() as c:
+        analysis.refresh_flags(c)
+
+
+@app.get("/matches", response_class=HTMLResponse)
+def matches_page(request: Request, status: str = "", q: str = "", max_conf: int = 100):
+    sql = """SELECT l.src, l.dst, l.role, l.confidence, l.source, l.note, s.name sname, s.kind skind, t.name tname, t.kind tkind,
+               d.status, (SELECT group_concat(DISTINCT tag) FROM tags g WHERE g.entity_id = l.src) tags,
+               (SELECT count(*) FROM links x WHERE x.src = l.dst AND x.role NOT LIKE '≈%') roles
+             FROM links l JOIN entities s ON s.id = l.src JOIN entities t ON t.id = l.dst
+             LEFT JOIN match_decisions d ON d.ext_id = l.src AND d.tr_id = l.dst
+             WHERE l.role = ? AND coalesce(l.confidence, 0) <= ?"""
+    args = [match.MATCH_ROLE, max_conf]
+    if status == "open":
+        sql += " AND d.status IS NULL"
+    elif status:
+        sql += " AND d.status = ?"
+        args.append(status)
+    if q:
+        sql += " AND (s.name_norm LIKE ? OR t.name_norm LIKE ?)"
+        args += [f"%{db.norm(q)}%"] * 2
+    with conn() as c:
+        rows = c.execute(sql + " ORDER BY tags IS NULL, roles DESC, l.confidence LIMIT 300", args).fetchall()
+        rejected = c.execute("""SELECT d.*, s.name sname, t.name tname FROM match_decisions d
+                                LEFT JOIN entities s ON s.id = d.ext_id LEFT JOIN entities t ON t.id = d.tr_id
+                                WHERE d.status = 'rejected' ORDER BY d.decided DESC LIMIT 100""").fetchall()
+    return render(request, "matches.html", rows=rows, rejected=rejected, status=status, q=q, max_conf=max_conf)
+
+
+# ---------- възложители ----------
+
+@app.get("/buyers", response_class=HTMLResponse)
+def buyers_page(request: Request, q: str = ""):
+    sql = """SELECT buyer_id, buyer_name, count(*) n, sum(value) v, avg(bids = 1) single_rate,
+               count(DISTINCT winner_id) suppliers,
+               (SELECT max(s) FROM (SELECT sum(value) s FROM contracts c2 WHERE c2.buyer_id = c.buyer_id GROUP BY winner_id)) top
+             FROM contracts c WHERE buyer_id IS NOT NULL"""
+    args = []
+    if q:
+        sql += " AND buyer_name LIKE ?"
+        args.append(f"%{q}%")
+    with conn() as c:
+        rows = c.execute(sql + " GROUP BY buyer_id HAVING n >= 3 ORDER BY v DESC LIMIT 300", args).fetchall()
+    return render(request, "buyers.html", rows=rows, q=q)
+
+
+# ---------- доклади ----------
+
+def report_response(request, title, rep, fmt, back_url):
+    if fmt == "md":
+        return PlainTextResponse(report.markdown(title, rep), media_type="text/markdown; charset=utf-8",
+                                 headers={"Content-Disposition": 'attachment; filename="report.md"'})
+    return render(request, "report.html", title=title, rep=rep, back_url=back_url)
+
+
+@app.get("/cases/{cid}/report")
+def case_report(request: Request, cid: int, format: str = ""):
+    with conn() as c:
+        case, items, notes, docs = load_case(c, cid)
+        ids = [i["entity_id"] for i in items]
+        ents, links, _ = graph.connect_all(c, ids) if len(ids) > 1 else (graph.entities(c, ids), [], [])
+        rep = report.build(c, ids + [i for i in ents if i not in ids], links)
+    return report_response(request, f"Казус: {case['title']}", rep, format, f"/cases/{cid}")
+
+
+@app.get("/path/report")
+def path_report(request: Request, a: str, b: str, date: str = "", groups: str = "", format: str = ""):
+    with conn() as c:
+        res = graph.shortest_path(c, resolve(c, a), resolve(c, b), parse_date(date), parse_groups(groups))
+        if not res:
+            raise HTTPException(404, "Няма намерен път")
+        nodes, links = res
+        rep = report.build(c, nodes, links)
+        names = graph.entities(c, [nodes[0], nodes[-1]])
+    title = f"Връзка: {names[nodes[0]]['name']} → {names[nodes[-1]]['name']}"
+    return report_response(request, title, rep, format, str(request.url).replace("/path/report", "/path"))
 
 
 @app.post("/e/{eid:path}/refresh")
@@ -192,6 +294,26 @@ def rings_page(request: Request):
     return render(request, "rings.html", rings=rings)
 
 
+@app.get("/rings/connect", response_class=HTMLResponse)
+def rings_connect(request: Request, a: int = 0, b: int = 0):
+    """Кой свързва два обръча: най-кратък път между който и да е член на единия и на другия."""
+    steps, elements = None, []
+    with conn() as c:
+        rings = c.execute("SELECT * FROM ring_info ORDER BY ring_id LIMIT 300").fetchall()
+        if a and b:
+            A = [r[0] for r in c.execute("SELECT entity_id FROM rings WHERE ring_id=?", (a,))]
+            B = [r[0] for r in c.execute("SELECT entity_id FROM rings WHERE ring_id=?", (b,))]
+            # обръчите са изчислени без хъбовете, затова търсим през всички видове връзки
+            res = graph.shortest_path(c, A, B, groups=tuple(graph.GROUPS), max_depth=8) if A and B else None
+            if res:
+                nodes, links = res
+                ents = graph.entities(c, nodes)
+                steps = [(ents[n], links[i] if i < len(links) else None) for i, n in enumerate(nodes)]
+                elements = graph.to_cy(ents, links, highlight={nodes[0], nodes[-1]})
+    return render(request, "rings_connect.html", rings=rings, a=a, b=b, steps=steps, elements=elements,
+                  searched=bool(a and b))
+
+
 @app.get("/rings/{rid}", response_class=HTMLResponse)
 def ring_page(request: Request, rid: int):
     with conn() as c:
@@ -200,10 +322,12 @@ def ring_page(request: Request, rid: int):
             raise HTTPException(404, "Няма такъв обръч")
         ids = [r[0] for r in c.execute("SELECT entity_id FROM rings WHERE ring_id=?", (rid,))]
         ents = graph.entities(c, ids)
-        edges = [r for r in graph.links_of(c, ids, groups=("mgmt", "own", "contract"))
+        edges = [r for r in graph.links_of(c, ids, groups=("mgmt", "own", "contract", "family"))
                  if r["src"] in ents and r["dst"] in ents and r["until"] is None]
         members = sorted(ents.values(), key=lambda e: (-e["score"], e["kind"], e["name"]))
-    return render(request, "ring.html", info=info, members=members, elements=graph.to_cy(ents, edges))
+        brokers = c.execute("""SELECT b.*, e.name FROM brokers b JOIN entities e ON e.id = b.entity_id
+                               WHERE b.ring_id=? ORDER BY b.score DESC LIMIT 15""", (rid,)).fetchall()
+    return render(request, "ring.html", info=info, members=members, brokers=brokers, elements=graph.to_cy(ents, edges))
 
 
 @app.get("/contracts", response_class=HTMLResponse)

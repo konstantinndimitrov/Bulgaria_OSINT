@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS links(
   source TEXT NOT NULL,
   field TEXT,                    -- FieldIdent от ТР (за заличаване на цяло поле)
   note TEXT,
+  confidence INTEGER,            -- само за ≈ връзки: 0-100
   PRIMARY KEY(src, dst, role, since)
 );
 CREATE INDEX IF NOT EXISTS links_dst ON links(dst);
@@ -51,6 +52,15 @@ CREATE TABLE IF NOT EXISTS eu_projects(
   eligible REAL, eu_budget REAL, currency TEXT, fund TEXT, programme TEXT, period TEXT, authority TEXT, url TEXT
 );
 CREATE INDEX IF NOT EXISTS eu_beneficiary ON eu_projects(beneficiary_id);
+CREATE TABLE IF NOT EXISTS tenders(
+  notice TEXT, bidder_id TEXT, bidder_name TEXT, won INTEGER, PRIMARY KEY(notice, bidder_id)
+);
+CREATE INDEX IF NOT EXISTS tenders_bidder ON tenders(bidder_id);
+CREATE TABLE IF NOT EXISTS match_decisions(
+  ext_id TEXT, tr_id TEXT, status TEXT NOT NULL, decided TEXT, note TEXT, PRIMARY KEY(ext_id, tr_id)
+);
+CREATE TABLE IF NOT EXISTS brokers(entity_id TEXT, ring_id INTEGER, score REAL, articulation INTEGER);
+CREATE INDEX IF NOT EXISTS brokers_entity ON brokers(entity_id);
 CREATE TABLE IF NOT EXISTS events(entity_id TEXT, date TEXT, kind TEXT, text TEXT, source TEXT);
 CREATE INDEX IF NOT EXISTS events_entity ON events(entity_id, date);
 CREATE TABLE IF NOT EXISTS flags(entity_id TEXT, code TEXT, detail TEXT, weight INTEGER);
@@ -101,8 +111,11 @@ def connect(path):
     conn.create_function("search_text", 1, search_text, deterministic=True)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
-    if "note" not in {r[1] for r in conn.execute("PRAGMA table_info(docs)")}:  # бази от по-стара версия
+    # бази от по-стара версия
+    if "note" not in {r[1] for r in conn.execute("PRAGMA table_info(docs)")}:
         conn.execute("ALTER TABLE docs ADD COLUMN note TEXT")
+    if "confidence" not in {r[1] for r in conn.execute("PRAGMA table_info(links)")}:
+        conn.execute("ALTER TABLE links ADD COLUMN confidence INTEGER")  # само за ≈ връзки: 0-100
     return conn
 
 

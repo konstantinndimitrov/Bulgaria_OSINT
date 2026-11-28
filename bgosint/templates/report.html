@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}{{ title }} · доклад{% endblock %}
+{% block body %}
+<header class="profile">
+  <div><p class="crumbs"><a href="{{ back_url }}">← назад</a> · автоматична чернова</p><h1>{{ title }}</h1></div>
+  <div class="actions">
+    <a class="btn ghost" href="{{ request.url.include_query_params(format='md') }}">⤓ Markdown</a>
+    <button class="ghost" onclick="window.print()">⎙ Печат / PDF</button>
+  </div>
+</header>
+<p class="note">Автоматично генерирана хронология. Всеки факт е с източник. Съвпаденията по име и роднинските връзки
+  са хипотези: проверете ги преди публикуване.</p>
+
+<section class="card">
+  <h2>Участници</h2>
+  <ul class="plain">{% for e in rep.entities %}<li>{{ m.ent(e.id, e.name, e.kind) }} {{ m.uic(e.id) }}
+    {% if e.address %}<span class="muted small">{{ e.address }}</span>{% endif %}</li>{% endfor %}</ul>
+</section>
+
+<section class="card">
+  <h2>Хронология</h2>
+  <ol class="report">
+    {% for f in rep.facts if f.kind == 'fact' %}
+    <li><time>{{ f.date or 'без дата' }}</time><p>{{ f.text }}
+      <span class="src">{% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.source }}</a>{% else %}{{ f.source }}{% endif %}</span></p></li>
+    {% else %}<li class="muted">Няма датирани факти.</li>{% endfor %}
+  </ol>
+</section>
+
+{% set warnings = rep.facts | selectattr('kind', 'equalto', 'warning') | list %}
+{% if warnings %}
+<section class="card">
+  <h2>За проверка</h2>
+  <ul class="plain">{% for f in warnings %}<li>⚠ {{ f.text }} <span class="src">{{ f.source }}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if rep.signals %}
+<section class="card">
+  <h2>Сигнали</h2>
+  <table class="tbl">{% for s in rep.signals %}<tr><td>{{ s.name }}</td><td><span class="chip">{{ s.flag }}</span></td><td class="small">{{ s.detail }}</td></tr>{% endfor %}</table>
+</section>
+{% endif %}
+{% endblock %}

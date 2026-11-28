@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Възложители · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Възложители</h1>
+<p class="muted">Кой възлага и на кого. Делът на най-големия доставчик и делът поръчки с една оферта показват къде конкуренцията е слаба.
+  Отворете възложител за разбивка по доставчици.</p>
+<form class="big-search" action="/buyers"><input name="q" value="{{ q }}" placeholder="Община, болница, министерство…" aria-label="Възложител"><button>Търси</button></form>
+<table class="tbl">
+  <thead><tr><th>Възложител</th><th class="num">Поръчки</th><th class="num">Стойност, €</th><th class="num">Доставчици</th>
+    <th class="num">Най-голям доставчик</th><th class="num">С една оферта</th></tr></thead>
+  {% for r in rows %}
+  {% set top_share = (r.top or 0) / r.v if r.v else 0 %}
+  <tr><td>{{ m.ent(r.buyer_id, r.buyer_name) }}</td><td class="num">{{ r.n }}</td><td class="num mono">{{ r.v | money }}</td>
+    <td class="num">{{ r.suppliers }}</td>
+    <td class="num {{ 'hot' if top_share >= 0.5 }}">{{ (100 * top_share) | round | int }}%</td>
+    <td class="num {{ 'hot' if r.single_rate >= 0.5 }}">{{ (100 * r.single_rate) | round | int }}%</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">Няма възложители с поне 3 поръчки.</td></tr>{% endfor %}
+</table>
+{% endblock %}

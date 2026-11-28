@@ -34,6 +34,8 @@
   {% if e.capital %}<dt>Капитал</dt><dd>{{ e.capital }}</dd>{% endif %}
   {% if e.registered %}<dt>Вписана</dt><dd class="mono">{{ e.registered }}</dd>{% endif %}
   {% if ring %}<dt>Обръч</dt><dd><a href="/rings/{{ ring.ring_id }}">#{{ ring.ring_id }} около {{ ring.label }}</a> · {{ ring.companies }} фирми</dd>{% endif %}
+  {% if broker %}<dt>Посредник</dt><dd>{{ 'ключово звено: без него обръчът се разпада' if broker.articulation else 'през него минават много от връзките' }}
+    в <a href="/rings/{{ broker.ring_id }}">обръч #{{ broker.ring_id }}</a> <span class="muted small">(централност {{ broker.score }})</span></dd>{% endif %}
   {% if in_cases %}<dt>Казуси</dt><dd>{% for c in in_cases %}<a href="/cases/{{ c.id }}">{{ c.title }}</a>{{ ', ' if not loop.last }}{% endfor %}</dd>{% endif %}
   <dt>Източник</dt><dd class="mono small">{{ e.source }}{% if e.updated %} · обновено {{ e.updated }}{% endif %}</dd>
   {% if e.id.startswith('p:') and '@' in e.id %}<dt>Внимание</dt><dd>Лице без идентификатор в регистъра: възможни са съименници.</dd>{% endif %}
@@ -44,6 +46,7 @@
   <a href="#links-tab">Връзки <small>{{ rows | length }}</small></a>
   <a href="#time-tab">Хронология <small>{{ events | length }}</small></a>
   {% if won or bought %}<a href="#contracts-tab">Поръчки <small>{{ won | length + bought | length }}</small></a>{% endif %}
+  {% if bids %}<a href="#bids-tab">Участия <small>{{ bids | length }}</small></a>{% endif %}
   {% if eu %}<a href="#eu-tab">Еврофондове <small>{{ eu | length }}</small></a>{% endif %}
   {% if donated %}<a href="#don-tab">Дарения <small>{{ donated | length }}</small></a>{% endif %}
   {% if flags %}<a href="#flags-tab">Флагове <small>{{ flags | length }}</small></a>{% endif %}
@@ -68,7 +71,9 @@
     <tr class="{{ 'ended' if r.until }} g-{{ group(r.role) }}">
       <td>{{ m.ent(r.src, r.src_name, r.src_kind) }}</td><td>{{ r.role }}</td><td>{{ m.ent(r.dst, r.dst_name, r.dst_kind) }}</td>
       <td class="mono">{{ r.since or '?' }}</td><td class="mono">{{ r.until or 'действаща' }}</td>
-      <td class="small">{{ r.note or '' }}</td><td class="mono muted small">{{ r.source }}</td>
+      <td class="small">{{ r.note or '' }}{% if r.confidence %} {{ m.conf(r.confidence) }}{% endif %}
+        {% if r.role == '≈ възможно същото лице' %}{{ m.decide(r.src, r.dst, decisions.get((r.src, r.dst))) }}{% endif %}</td>
+      <td class="mono muted small">{{ r.source }}</td>
     </tr>
     {% else %}<tr><td colspan="7">Няма връзки.</td></tr>{% endfor %}
     </tbody>
@@ -89,11 +94,28 @@
     {% for c in won %}<tr class="{{ 'warn' if c.bids == 1 }}"><td class="mono">{{ c.date }}</td><td>{{ m.ent(c.buyer_id, c.buyer_name) }}</td>
       <td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(110) }}</a></td><td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>{% endfor %}
   </table>{% endif %}
+  {% if suppliers %}<h2>Доставчици (като възложител) · {{ bought_total | money }} €</h2>
+  <table class="tbl"><thead><tr><th>Доставчик</th><th class="num">Поръчки</th><th class="num">С една оферта</th><th class="num">€</th><th class="num">Дял</th></tr></thead>
+    {% for s in suppliers %}{% set share = (s.v or 0) / bought_total if bought_total else 0 %}
+    <tr><td>{{ m.ent(s.winner_id, s.winner_name) }}</td><td class="num">{{ s.n }}</td><td class="num {{ 'hot' if s.single >= 3 }}">{{ s.single }}</td>
+      <td class="num mono">{{ s.v | money }}</td><td class="num {{ 'hot' if share >= 0.5 }}">{{ (100 * share) | round | int }}%</td></tr>{% endfor %}
+  </table>{% endif %}
   {% if bought %}<h2>Възложени поръчки (като възложител)</h2>
   <table class="tbl"><thead><tr><th>Дата</th><th>Изпълнител</th><th>Предмет</th><th>Оферти</th><th class="num">Стойност</th></tr></thead>
     {% for c in bought %}<tr class="{{ 'warn' if c.bids == 1 }}"><td class="mono">{{ c.date }}</td><td>{{ m.ent(c.winner_id, c.winner_name) }}</td>
       <td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(110) }}</a></td><td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>{% endfor %}
   </table>{% endif %}
+</section>
+{% endif %}
+
+{% if bids %}
+<section id="bids-tab" class="tab">
+  <p class="muted">Всички процедури, в които фирмата е участник (TED), включително загубените. Важно за откриване на картели и фиктивни участници.</p>
+  <table class="tbl"><thead><tr><th>Дата</th><th>Възложител</th><th>Предмет</th><th class="num">Участници</th><th>Резултат</th></tr></thead>
+    {% for b in bids %}<tr class="{{ '' if b.won else 'ended' }}"><td class="mono">{{ b.date or '' }}</td><td>{{ b.buyer_name or '' }}</td>
+      <td class="small">{% if b.url %}<a href="{{ b.url }}" target="_blank" rel="noopener">{{ (b.title or b.notice) | truncate(90) }}</a>{% else %}{{ b.notice }}{% endif %}</td>
+      <td class="num">{{ b.n }}</td><td>{{ 'спечелена' if b.won else 'загубена от ' ~ (b.winner_name or '?') }}</td></tr>{% endfor %}
+  </table>
 </section>
 {% endif %}
 
@@ -130,5 +152,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
-<script src="/static/graph.js?v=6"></script>
+<script src="/static/graph.js?v=7"></script>
 {% endblock %}

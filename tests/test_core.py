@@ -25,11 +25,20 @@ DONATIONS = [  # реална структура на отговора на ЕР
 ]
 
 
+RIGGED = [  # Алфа и Делта са на един адрес и „се състезават“; общината възлага все на Алфа с една оферта
+    dict(TED_NOTICE, **{"publication-number": f"{i}-2024", "contract-conclusion-date": [f"2024-0{i}-01+02:00"],
+                        "organisation-name-tenderer": {"bul": ["АЛФА ТЕСТ ЕООД", "ДЕЛТА ТЕСТ ЕООД"]},
+                        "organisation-identifier-tenderer": ["111111111", "444444444"]})
+    for i in range(3, 9)]
+
+
 @pytest.fixture
 def conn(tmp_path):
     c = db.connect(str(tmp_path / "t.db"))
     ingest_tr.run(FIX, c)
     ted.store(c, ted.parse(TED_NOTICE))
+    for n in RIGGED:
+        ted.store(c, ted.parse(n))
     opensanctions.import_csv(c, FIX / "bg_parliament.csv", "bg_parliament")
     donations.store(c, 93, "Избори тест", DONATIONS)
     eufunds.import_csv(c, FIX / "BG-pp21-27-test.csv")
@@ -87,7 +96,7 @@ def test_search(conn):
 
 
 def test_ted_dedupes_and_converts(conn):
-    rows = conn.execute("SELECT * FROM contracts").fetchall()
+    rows = conn.execute("SELECT * FROM contracts WHERE notice='1-2024'").fetchall()
     assert len(rows) == 1  # една фирма с две позиции = един договор
     assert rows[0]["currency"] == "EUR" and round(rows[0]["value"]) == 100000 and rows[0]["bids"] == 1
     assert rows[0]["title"] == "Ремонт на улица"
@@ -115,6 +124,60 @@ def test_flags_and_rings(conn):
     # непознатото ПЕП лице без съвпадение не се свързва
     assert not conn.execute("SELECT 1 FROM links WHERE src='os:Q2'").fetchone()
     assert conn.execute("SELECT count(*) FROM flags GROUP BY entity_id, code HAVING count(*) > 1").fetchone() is None
+
+
+def test_patronymics():
+    from bgosint import family
+    assert family.patronymics("йордан") >= {"йорданов"}
+    assert "димитров" in family.patronymics("димитър") and "петров" in family.patronymics("петър")
+    assert "георгиев" in family.patronymics("георги") and "николаев" in family.patronymics("николай")
+    assert "илиев" in family.patronymics("илия") and "христов" in family.patronymics("христо")
+    parent, child = family.split("ЙОРДАН ДИМИТРОВ УЗУНОВ"), family.split("ДИМИТЪР ЙОРДАНОВ УЗУНОВ")
+    # посоката е неопределима (името на дядото), затова и двете посоки дават „родител или дете“
+    assert family.relation(parent, child) == "parent" == family.relation(child, parent)
+    assert family.relation(family.split("МАРИЯ ЙОРДАНОВА УЗУНОВА"), child) == "sibling"
+    assert family.relation(parent, family.split("ДИМИТЪР ЙОРДАНОВ ПЕТРОВ")) is None  # друга фамилия
+
+
+def test_confidence_and_decisions(conn):
+    from bgosint import match
+    assert match.score("ИВАН ПЕТРОВ ИВАНОВ", 1) > match.score("ИВАН ПЕТРОВ ИВАНОВ", 4) > match.score("ИВАН ПЕТРОВ ИВАНОВ", 20)
+    assert match.score("ИВАН ИВАНОВ", 1) < match.score("ИВАН ПЕТРОВ ИВАНОВ", 1)
+    link = lambda: conn.execute("SELECT confidence FROM links WHERE src='os:Q1' AND dst='p:hashB'").fetchone()  # noqa: E731
+    assert link()["confidence"] == 45  # уникално, но само две имена: слабо съвпадение
+    assert conn.execute("SELECT confidence FROM links WHERE src='os:Q3'").fetchone()[0] == 85  # уникално пълно име
+    match.decide(conn, "os:Q1", "p:hashB", "rejected")
+    assert link() is None
+    opensanctions.import_csv(conn, FIX / "bg_parliament.csv", "bg_parliament")  # повторен импорт
+    assert link() is None  # отхвърленото не се връща
+    match.decide(conn, "os:Q1", "p:hashB", "confirmed")
+    assert link()["confidence"] == 100
+
+
+def test_family_and_procurement_flags(conn):
+    flags = lambda eid: {r["code"] for r in conn.execute("SELECT code FROM flags WHERE entity_id=?", (eid,))}  # noqa: E731
+    assert conn.execute("SELECT 1 FROM links WHERE src='p:hashP' AND dst='p:hashS' AND role LIKE '≈ възможен родител%'").fetchone()
+    assert conn.execute("SELECT count(*) FROM links WHERE role LIKE '≈ възможен родител%'").fetchone()[0] == 1  # една на двойка
+    assert {"family_transfer", "pep_family", "collusion"} <= flags("c:444444444")
+    assert {"collusion", "concentration", "single_bid_pair"} <= flags("c:111111111")
+    assert "cover_bidder" in flags("c:444444444")  # 6 участия, нито една победа, винаги губи от Алфа
+    detail = conn.execute("SELECT detail FROM flags WHERE entity_id='c:111111111' AND code='collusion'").fetchone()[0]
+    assert "общ адрес" in detail
+
+
+def test_ring_to_ring_path(conn):
+    nodes, _ = graph.shortest_path(conn, ["p:hashB", "x"], ["c:111111111", "y"])
+    assert nodes[0] == "p:hashB" and nodes[-1] == "c:111111111"
+
+
+def test_report(conn):
+    from bgosint import report
+    nodes, links = graph.shortest_path(conn, "p:hashB", "p:hashA")
+    rep = report.build(conn, nodes, links)
+    texts = " ".join(f["text"] for f in rep["facts"])
+    assert "печели поръчка" in texts and "вписан(а) като" in texts and "заличен(а)" in texts
+    md = report.markdown("Тест", rep)
+    assert "## Хронология" in md and "TED" in md
 
 
 def test_donations_and_eufunds(conn):
@@ -161,8 +224,14 @@ def test_web(conn, tmp_path, monkeypatch):
     r = w.post("/docs", data={"case_id": cid}, files={"file": ("d.txt", "Договор с 111111111 и ПЕТЪР ПРИМЕРОВ".encode())})
     assert "АЛФА ТЕСТ" in r.text and "ПЕТЪР ПРИМЕРОВ" in r.text
     assert w.post("/docs", files={"file": ("x.exe", b"MZ")}).status_code == 400
-    for url in ["/donations", "/eufunds", "/e/party:партия тест", "/e/c:333333333"]:
+    for url in ["/donations", "/eufunds", "/e/party:партия тест", "/e/c:333333333", "/matches", "/matches?status=open",
+                "/buyers", "/rings/connect", "/e/c:000000001", "/e/c:444444444",
+                f"/cases/{cid}/report", "/path/report?a=p:hashB&b=p:hashA"]:
         assert w.get(url).status_code == 200, url
+    assert "Хронология" in w.get(f"/cases/{cid}/report", params={"format": "md"}).text
+    assert "Доставчици" in w.get("/e/c:000000001").text
+    r = w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "rejected"})
+    assert r.status_code == 200 and not conn.execute("SELECT 1 FROM links WHERE src='os:Q1' AND dst='p:hashB'").fetchone()
     assert "ГАМА ПРОЕКТ" in w.get("/eufunds").text
 
 

@@ -129,7 +129,7 @@ class Importer:
             self.event(cid, date, "erase", f"заличен {r['role']}: {r['name']}", source)
 
     def add_link(self, pid, cid, role, date, source, field, note=None):
-        cur = self.conn.execute("INSERT OR IGNORE INTO links VALUES(?, ?, ?, ?, NULL, ?, ?, ?)",
+        cur = self.conn.execute("INSERT OR IGNORE INTO links(src, dst, role, since, until, source, field, note) VALUES(?, ?, ?, ?, NULL, ?, ?, ?)",
                                 (pid, cid, role, date, source, field, note))
         return cur.rowcount
 

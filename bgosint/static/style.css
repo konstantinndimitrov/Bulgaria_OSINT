@@ -2,7 +2,7 @@
   --bg: #080b0e; --panel: #0f1418; --panel2: #141b21; --line: #1f2a32; --line2: #2a3843;
   --text: #d9e4ea; --muted: #7f929d; --accent: #3dffa2; --accent-dim: #1c6b4a;
   --company: #f2b134; --person: #4fb3ff; --offshore: #ff5c8a; --pep: #b98cff; --danger: #ff4d4d; --warn: #ffb020;
-  --own: #f2b134; --mgmt: #4f8fbf; --contract: #3dffa2; --match: #b98cff; --debt: #8a6d5a; --donation: #ff7ac6; --party: #ff7ac6;
+  --own: #f2b134; --mgmt: #4f8fbf; --contract: #3dffa2; --match: #b98cff; --debt: #8a6d5a; --donation: #ff7ac6; --party: #ff7ac6; --family: #7ee0e0;
   --mono: "IBM Plex Mono", ui-monospace, monospace; --sans: "IBM Plex Sans", system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -111,6 +111,26 @@ section > .tbl, .tab > .tbl { display: block; overflow-x: auto; }
 .hop.g-donation { border-color: var(--donation); }
 .chip.f-donor, .chip.f-donor_money, .chip.f-pep_money { border-color: var(--donation); color: var(--donation); }
 .chip.f-eu_new { border-color: var(--warn); color: var(--warn); }
+.chip.f-collusion, .chip.f-cover_bidder, .chip.f-bid_rotation { border-color: var(--danger); color: var(--danger); }
+.chip.f-concentration, .chip.f-single_bid_pair, .chip.f-donation_then_contract { border-color: var(--warn); color: var(--warn); }
+.chip.f-family_transfer, .chip.f-pep_family { border-color: var(--family); color: var(--family); }
+.ln.family { border-color: var(--family); border-top-style: dashed; }
+.g-family input { accent-color: var(--family); }
+.hop.g-family { border-color: var(--family); }
+.conf { font: 600 11px var(--mono); padding: 1px 6px; border-radius: 8px; white-space: nowrap; }
+.conf.c1 { background: color-mix(in srgb, var(--danger) 16%, transparent); color: #ff8a8a; }
+.conf.c2 { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.conf.c3 { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.decide { display: inline-flex; gap: 4px; align-items: center; margin: 2px 0; }
+.decide button { padding: 2px 8px; font-size: 12px; font-weight: 600; }
+.decide button.ok { background: transparent; color: var(--accent); border-color: var(--accent-dim); }
+.decide button.no { background: transparent; color: #ff8a8a; border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+td.hot { color: var(--warn); font-weight: 600; }
+.report { list-style: none; padding: 0; margin: 0; }
+.report li { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.report time { color: var(--muted); font-size: 12.5px; padding-top: 2px; }
+.report p { margin: 0; }
+.src { color: var(--muted); font: 12px var(--mono); margin-left: 6px; }
 .risk { font: 600 12px var(--mono); padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
 .risk.r1 { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
 .risk.r2 { background: color-mix(in srgb, var(--danger) 18%, transparent); color: #ff8a8a; }

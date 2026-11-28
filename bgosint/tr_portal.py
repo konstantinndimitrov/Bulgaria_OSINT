@@ -68,7 +68,7 @@ def apply(conn, uic, data):
                 exists = conn.execute("SELECT 1 FROM links WHERE src=? AND dst=? AND role=? AND until IS NULL",
                                       (pid, cid, role)).fetchone()
                 if not exists:
-                    added += conn.execute("INSERT OR IGNORE INTO links VALUES(?, ?, ?, ?, NULL, ?, ?, NULL)",
+                    added += conn.execute("INSERT OR IGNORE INTO links(src, dst, role, since, until, source, field, note) VALUES(?, ?, ?, ?, NULL, ?, ?, NULL)",
                                           (pid, cid, role, since, source, ident)).rowcount
     conn.execute("DELETE FROM search WHERE id IN (SELECT id FROM entities WHERE id=? OR id IN "
                  "(SELECT src FROM links WHERE dst=?))", (cid, cid))

@@ -73,7 +73,7 @@ def run(conn, path="data/icij/full-oldb.zip"):
         if nodes.get(a, (None,))[0] is None or nodes.get(b, (None,))[0] is None:
             continue
         role = LINKS.get(r.get("link") or "", None) or LINKS.get(r["rel_type"], r.get("link") or r["rel_type"])
-        conn.execute("INSERT OR IGNORE INTO links VALUES(?, ?, ?, ?, ?, ?, NULL, NULL)",
+        conn.execute("INSERT OR IGNORE INTO links(src, dst, role, since, until, source, field, note) VALUES(?, ?, ?, ?, ?, ?, NULL, NULL)",
                      (f"icij:{a}", f"icij:{b}", role, iso(r.get("start_date")), iso(r.get("end_date")) or None,
                       f"ICIJ Offshore Leaks ({r.get('sourceID', '')})"))
     db.set_meta(conn, "icij_last", date.today().isoformat())

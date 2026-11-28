@@ -4,11 +4,13 @@ from .ted import ROLE as CONTRACT_ROLE
 
 CHUNK = 400
 GROUPS = {"mgmt": "управление", "own": "собственост", "contract": "поръчки", "donation": "дарения", "match": "съвпадения",
-          "debt": "запори и залози"}
-DEFAULT_GROUPS = ("mgmt", "own", "contract", "donation", "match")
+          "family": "роднини", "debt": "запори и залози"}
+DEFAULT_GROUPS = ("mgmt", "own", "contract", "donation", "match", "family")
 
 
 def group(role):
+    if role.startswith(("≈ възможен родител", "≈ възможен брат")):
+        return "family"
     if role.startswith("≈"):
         return "match"
     if role == "дарител":
@@ -86,11 +88,15 @@ def subgraph(conn, centers, depth=1, date=None, groups=DEFAULT_GROUPS, limit=350
 
 
 def shortest_path(conn, a, b, date=None, groups=DEFAULT_GROUPS, max_depth=6, max_nodes=200_000):
-    """Връща (възли, връзки) по пътя от a до b или None. Двупосочно търсене в ширина."""
-    if a == b:
-        return [a], []
-    par = {a: None}, {b: None}
-    front = [a], [b]
+    """Връща (възли, връзки) по пътя от a до b или None. Двупосочно търсене в ширина.
+    a и b може да са и множества (напр. всички членове на два обръча): намира най-късия път между тях."""
+    A = [a] if isinstance(a, str) else list(a)
+    B = [b] if isinstance(b, str) else list(b)
+    common = set(A) & set(B)
+    if common:
+        return [next(iter(common))], []
+    par = {x: None for x in A}, {x: None for x in B}
+    front = A, B
     for _ in range(max_depth):
         side = 0 if len(front[0]) <= len(front[1]) else 1  # разширяваме по-малкия фронт
         fset, nxt = set(front[side]), []
@@ -141,7 +147,8 @@ def to_cy(ents, edges, highlight=()):
     nodes = [{"data": {"id": i, "label": e["name"], "kind": e["kind"], "score": e["score"] or 0,
                        "tags": e["tags"] or "", "hl": i in highlight}} for i, e in ents.items()]
     links = [{"data": {"id": f'{r["src"]}|{r["dst"]}|{r["role"]}|{r["since"]}', "source": r["src"], "target": r["dst"],
-                       "label": r["role"], "group": group(r["role"]), "since": r["since"], "until": r["until"],
-                       "doc": r["source"], "note": r["note"]}}
+                       "label": r["role"] + (f" {r['confidence']}%" if r["confidence"] else ""),
+                       "group": group(r["role"]), "since": r["since"], "until": r["until"],
+                       "doc": r["source"], "note": r["note"], "confidence": r["confidence"]}}
              for r in edges if r["src"] in ents and r["dst"] in ents]
     return nodes + links
