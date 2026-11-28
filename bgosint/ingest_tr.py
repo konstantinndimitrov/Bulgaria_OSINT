@@ -7,6 +7,7 @@ Erase без съдържание заличава цялото поле (нап
 import re
 import sys
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
 
 from . import db
@@ -219,13 +220,21 @@ class Importer:
         self.walk(deed, (cid, uic, day, False, None, source))
 
 
+def day_from_digits(s):
+    """yyyyMMdd (20210105) или ddMMyyyy (20112026 = 20.11.2026): приема първия валиден формат."""
+    for fmt in ("%Y%m%d", "%d%m%Y"):
+        try:
+            d = datetime.strptime(s, fmt).date()
+            if d.year >= 2000:
+                return d.isoformat()
+        except ValueError:
+            pass
+    return ""
+
+
 def file_day(path):
-    """Дата от името: yyyyMMdd (20210105.xml) или ddMMyyyy (trgovski-registr-26112026.xml)."""
     m = re.search(r"(\d{8})", Path(path).stem)
-    if not m:
-        return ""
-    s = m.group(1)
-    return f"{s[:4]}-{s[4:6]}-{s[6:]}" if s.startswith("20") else f"{s[4:]}-{s[2:4]}-{s[:2]}"
+    return day_from_digits(m.group(1)) if m else ""
 
 
 def import_file(conn, path, imp=None):

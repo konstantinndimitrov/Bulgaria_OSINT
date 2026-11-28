@@ -47,6 +47,13 @@ def test_erase_and_transfer(conn):
     assert {"add", "erase", "rename"} <= kinds
 
 
+def test_file_dates():
+    assert ingest_tr.day_from_digits("20261126") == "2026-11-26"
+    assert ingest_tr.day_from_digits("26112026") == "2026-11-26"
+    assert ingest_tr.day_from_digits("20112026") == "2026-11-20"  # 20-ти, не 2011 г.
+    assert ingest_tr.file_day("trgovski-registr-01012021.xml") == "2021-01-01"
+
+
 def test_search(conn):
     assert [r["id"] for r in db.search(conn, "иван тест")] == ["p:hashA"]
     assert [r["id"] for r in db.search(conn, "ivan testov")] == ["p:hashA"]

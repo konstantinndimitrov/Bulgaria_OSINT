@@ -2,6 +2,7 @@
 import json
 import shutil
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -20,16 +21,23 @@ def get_json(url, body=None, timeout=120):
         return json.load(r)
 
 
-def download(url, dest, timeout=600):
-    """Сваля във временен файл и го преименува само при успех, за да не остават полусвалени файлове."""
+def download(url, dest, timeout=600, tries=4):
+    """Сваля във временен файл и го преименува само при успех, за да не остават полусвалени файлове.
+    При мрежова грешка опитва отново с нарастваща пауза."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r, open(part, "wb") as f:
-        shutil.copyfileobj(r, f, 1 << 20)
-        headers = r.headers
-    part.replace(dest)
-    return headers
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r, open(part, "wb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+                headers = r.headers
+            part.replace(dest)
+            return headers
+        except (OSError, urllib.error.URLError):
+            if attempt == tries - 1:
+                raise
+            time.sleep(10 * (attempt + 1))
 
 
 def pause(seconds=0.5):

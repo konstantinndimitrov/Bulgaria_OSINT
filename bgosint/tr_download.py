@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import net
+from .ingest_tr import day_from_digits
 
 DATASET = "https://data.egov.bg/organisation/dataset/2df0c2af-e769-4397-be33-fcbe269806f3"
 DOWNLOAD = "https://data.egov.bg/resource/download/{}/xml"
@@ -42,8 +43,11 @@ def run(dest="data/tr", days=30, since=None):
             tmp = dest / f"{rid}.xml"
             headers = net.download(DOWNLOAD.format(rid), tmp)
             m = re.search(r"(\d{8})", headers.get("Content-Disposition", ""))
-            s = m.group(1) if m else ""
-            day = f"{s[:4]}-{s[4:6]}-{s[6:]}" if s.startswith("20") else f"{s[4:]}-{s[2:4]}-{s[:2]}"
+            day = day_from_digits(m.group(1)) if m else ""
+            if not day:
+                tmp.unlink()
+                print("пропуснат ресурс без дата в името:", rid, file=sys.stderr)
+                continue
             if day < since:
                 tmp.unlink()
                 oldest_on_page = day

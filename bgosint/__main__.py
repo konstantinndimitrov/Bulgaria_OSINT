@@ -19,6 +19,7 @@ def main(argv=None):
     p.add_argument("command", choices=["update", "tr-download", "tr-import", "ted", "opensanctions", "icij", "analyze"])
     p.add_argument("path", nargs="?")
     p.add_argument("--db", default=os.environ.get("BGOSINT_DB", "bgosint.db"))
+    p.add_argument("--data", default=os.environ.get("BGOSINT_DATA", "data"), help="папка за свалените файлове")
     p.add_argument("--days", type=int, default=30)
     p.add_argument("--since")
     p.add_argument("--months", type=int, default=12)
@@ -26,20 +27,21 @@ def main(argv=None):
     a = p.parse_args(argv)
     conn = db.connect(a.db)
     c = a.command
+    d = lambda *p: os.path.join(a.data, *p)  # noqa: E731
     if c in ("update", "tr-download"):
-        tr_download.run(days=a.days, since=a.since)
+        tr_download.run(d("tr"), days=a.days, since=a.since)
     if c in ("update", "tr-import"):
-        ingest_tr.run(a.path or "data/tr", conn)
+        ingest_tr.run(a.path or d("tr"), conn)
     if c in ("update", "ted"):
         ted.run(conn, a.months)
     if c in ("update", "opensanctions"):
         if not a.no_download:
-            opensanctions.download()
-        opensanctions.run(conn)
+            opensanctions.download(d("opensanctions"))
+        opensanctions.run(conn, d("opensanctions"))
     if c in ("update", "icij"):
-        if not a.no_download and not os.path.exists("data/icij/full-oldb.zip"):
-            icij.download()
-        icij.run(conn)
+        if not a.no_download and not os.path.exists(d("icij", "full-oldb.zip")):
+            icij.download(d("icij", "full-oldb.zip"))
+        icij.run(conn, d("icij", "full-oldb.zip"))
     if c != "tr-download":
         db.reindex(conn)
     if c in ("update", "analyze", "tr-import", "ted", "opensanctions", "icij"):
