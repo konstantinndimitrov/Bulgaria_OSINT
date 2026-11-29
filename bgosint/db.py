@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS watch(entity_id TEXT PRIMARY KEY, added TEXT, seen TE
 CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS case_items(case_id INTEGER, entity_id TEXT, note TEXT, added TEXT, PRIMARY KEY(case_id, entity_id));
 CREATE TABLE IF NOT EXISTS case_notes(id INTEGER PRIMARY KEY, case_id INTEGER, created TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS case_claims(id INTEGER PRIMARY KEY, case_id INTEGER, text TEXT NOT NULL, evidence TEXT,
+  url TEXT, ext_id TEXT, tr_id TEXT,      -- ext_id/tr_id: ≈ съвпадение, което трябва да се потвърди
+  status TEXT NOT NULL DEFAULT 'open',    -- open | confirmed | refuted
+  how TEXT, checked TEXT, user TEXT);
+CREATE TABLE IF NOT EXISTS case_replies(id INTEGER PRIMARY KEY, case_id INTEGER, party TEXT NOT NULL, channel TEXT,
+  asked TEXT, deadline TEXT, answered TEXT, response TEXT);
+CREATE TABLE IF NOT EXISTS case_sources(id INTEGER PRIMARY KEY, case_id INTEGER, kind TEXT, title TEXT NOT NULL, url TEXT,
+  accessed TEXT, note TEXT, confidential INTEGER DEFAULT 0, added TEXT);
 CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, case_id INTEGER, filename TEXT, uploaded TEXT, text TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS doc_hits(doc_id INTEGER, entity_id TEXT, match TEXT);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -122,6 +130,10 @@ def connect(path):
         conn.execute("ALTER TABLE docs ADD COLUMN note TEXT")
     if "confidence" not in {r[1] for r in conn.execute("PRAGMA table_info(links)")}:
         conn.execute("ALTER TABLE links ADD COLUMN confidence INTEGER")  # само за ≈ връзки: 0-100
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(cases)")}
+    for col, decl in (("hypothesis", "TEXT"), ("status", "TEXT DEFAULT 'lead'"), ("lead_key", "TEXT")):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE cases ADD COLUMN {col} {decl}")
     return conn
 
 

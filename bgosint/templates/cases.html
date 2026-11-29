@@ -10,7 +10,8 @@
 </form>
 <table class="tbl">
   {% for c in cases %}<tr><td><a href="/cases/{{ c.id }}">{{ c.title }}</a><div class="muted small">{{ c.description | truncate(160) }}</div></td>
-    <td class="num">{{ c.n }} обекта</td><td class="mono muted">{{ c.created[:10] }}</td></tr>
+    <td><span class="chip">{{ STATUSES.get(c.status or 'lead') }}</span></td>
+    <td class="num">{{ c.n }} обекта · {{ c.claims }} твърдения</td><td class="mono muted">{{ c.created[:10] }}</td></tr>
   {% else %}<tr><td class="muted">Все още няма казуси.</td></tr>{% endfor %}
 </table>
 {% endblock %}

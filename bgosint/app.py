@@ -11,14 +11,15 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import analysis, db, graph, match, nlp, ocr, report, tr_portal, users
+from . import analysis, casework, db, graph, leads, match, nlp, ocr, report, tr_portal, users
 from .analysis import FLAG_NAMES
 
 HERE = Path(__file__).parent
 app = FastAPI(title="bulgaria_osint")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
-tpl.env.globals.update(FLAG_NAMES=FLAG_NAMES, GROUPS=graph.GROUPS, group=graph.group)
+tpl.env.globals.update(FLAG_NAMES=FLAG_NAMES, GROUPS=graph.GROUPS, group=graph.group, STATUSES=casework.STATUSES,
+                       CLAIM_STATUSES=casework.CLAIM_STATUSES, SOURCE_KINDS=casework.SOURCE_KINDS, STORIES=leads.STORIES)
 tpl.env.filters["money"] = lambda v: f"{v or 0:,.0f}".replace(",", " ")
 MAX_UPLOAD = 20 * 1024 * 1024
 
@@ -103,7 +104,7 @@ def dashboard(request: Request):
             (SELECT count(DISTINCT entity_id) FROM flags) flagged,
             (SELECT count(*) FROM ring_info) rings""").fetchone()
         ctx = dict(
-            stats=stats, meta=db.get_meta(c),
+            stats=stats, meta=db.get_meta(c), leads=leads.generate(c, limit=6, distinct=True),
             risky=q("""SELECT e.id, e.name, e.kind, sum(f.weight) score, group_concat(DISTINCT f.code) codes
                        FROM flags f JOIN entities e ON e.id = f.entity_id GROUP BY e.id ORDER BY score DESC LIMIT 15"""),
             events=q("""SELECT ev.*, e.name FROM events ev JOIN entities e ON e.id = ev.entity_id
@@ -113,6 +114,23 @@ def dashboard(request: Request):
             alerts=q("""SELECT count(*) n FROM events ev JOIN watch w ON w.entity_id = ev.entity_id
                         WHERE ev.date > substr(coalesce(w.seen, ''), 1, 10)""")[0]["n"])
     return render(request, "dashboard.html", **ctx)
+
+
+@app.get("/leads", response_class=HTMLResponse)
+def leads_page(request: Request, story: str = ""):
+    with conn() as c:
+        items = leads.generate(c, story if story in leads.BY_KEY else "", limit=60)
+    return render(request, "leads.html", leads=items, story=story)
+
+
+@app.post("/leads/start")
+def lead_start(key: str = Form(...)):
+    with conn() as c:
+        lead = leads.get(c, key)
+        if not lead:
+            raise HTTPException(404, "Следата вече не съществува (флаговете са преизчислени)")
+        cid = casework.start_from_lead(c, lead)
+    return RedirectResponse(f"/cases/{cid}", status_code=303)
 
 
 @app.get("/search", response_class=HTMLResponse)
@@ -571,7 +589,8 @@ def watch_page(request: Request):
 @app.get("/cases", response_class=HTMLResponse)
 def cases_page(request: Request):
     with conn() as c:
-        cases = c.execute("""SELECT c.*, (SELECT count(*) FROM case_items i WHERE i.case_id=c.id) n
+        cases = c.execute("""SELECT c.*, (SELECT count(*) FROM case_items i WHERE i.case_id=c.id) n,
+                             (SELECT count(*) FROM case_claims k WHERE k.case_id=c.id) claims
                              FROM cases c ORDER BY id DESC""").fetchall()
     return render(request, "cases.html", cases=cases)
 
@@ -605,7 +624,9 @@ def case_page(request: Request, cid: int, date: str = ""):
         ids = [i["entity_id"] for i in items]
         ents, links, missing = graph.connect_all(c, ids, parse_date(date)) if len(ids) > 1 else (graph.entities(c, ids), [], [])
         names = {i: e["name"] for i, e in ents.items()}
-    return render(request, "case.html", case=case, items=items, notes=notes, docs=docs, date=date or "",
+        work = dict(claims=casework.claims(c, cid), replies=casework.replies(c, cid), sources=casework.sources(c, cid),
+                    blockers={s: casework.blockers(c, cid, s) for s in casework.STATUSES})
+    return render(request, "case.html", case=case, items=items, notes=notes, docs=docs, date=date or "", **work,
                   elements=graph.to_cy(ents, links, highlight=set(ids)), missing=[(names.get(a, a), names.get(b, b)) for a, b in missing])
 
 
@@ -638,6 +659,78 @@ def case_note(cid: int, text: str = Form(..., min_length=1, max_length=20000)):
     return RedirectResponse(f"/cases/{cid}", status_code=303)
 
 
+@app.post("/cases/{cid}/hypothesis")
+def case_hypothesis(cid: int, hypothesis: str = Form("", max_length=5000)):
+    with conn() as c:
+        load_case(c, cid)
+        c.execute("UPDATE cases SET hypothesis=? WHERE id=?", (hypothesis, cid))
+        c.commit()
+    return RedirectResponse(f"/cases/{cid}#work", status_code=303)
+
+
+@app.post("/cases/{cid}/status")
+def case_status(cid: int, status: str = Form(...)):
+    with conn() as c:
+        load_case(c, cid)
+        problems = casework.set_status(c, cid, status)
+    if problems:
+        raise HTTPException(409, "Още не може: " + "; ".join(problems))
+    return RedirectResponse(f"/cases/{cid}#work", status_code=303)
+
+
+@app.post("/cases/{cid}/claims")
+def claim_add(cid: int, text: str = Form(..., min_length=1, max_length=2000), evidence: str = Form("", max_length=2000),
+              url: str = Form("", max_length=2000)):
+    with conn() as c:
+        load_case(c, cid)
+        casework.add_claim(c, cid, text, evidence, url)
+        c.commit()
+    return RedirectResponse(f"/cases/{cid}#claims", status_code=303)
+
+
+@app.post("/cases/{cid}/claims/{claim_id}")
+def claim_check(request: Request, background: BackgroundTasks, cid: int, claim_id: int, status: str = Form(...),
+                how: str = Form("", max_length=2000)):
+    with conn() as c:
+        load_case(c, cid)
+        is_match = c.execute("SELECT ext_id FROM case_claims WHERE id=?", (claim_id,)).fetchone()
+        try:
+            casework.check_claim(c, cid, claim_id, status, how, request.state.user)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    if is_match and is_match["ext_id"]:
+        background.add_task(recompute_flags)  # решение за самоличност: флаговете зависят от него
+    return RedirectResponse(f"/cases/{cid}#claims", status_code=303)
+
+
+@app.post("/cases/{cid}/replies")
+def reply_add(cid: int, party: str = Form(..., min_length=1, max_length=300), channel: str = Form("", max_length=300),
+              asked: str = Form(""), deadline: str = Form("")):
+    with conn() as c:
+        load_case(c, cid)
+        casework.add_reply(c, cid, party, channel, parse_date(asked) or "", parse_date(deadline) or "")
+    return RedirectResponse(f"/cases/{cid}#replies", status_code=303)
+
+
+@app.post("/cases/{cid}/replies/{reply_id}")
+def reply_answer(cid: int, reply_id: int, response: str = Form(..., min_length=1, max_length=20000), answered: str = Form("")):
+    with conn() as c:
+        load_case(c, cid)
+        casework.answer_reply(c, cid, reply_id, response, parse_date(answered) or "")
+    return RedirectResponse(f"/cases/{cid}#replies", status_code=303)
+
+
+@app.post("/cases/{cid}/sources")
+def source_add(cid: int, title: str = Form(..., min_length=1, max_length=500), kind: str = Form("документ"),
+               url: str = Form("", max_length=2000), accessed: str = Form(""), note: str = Form("", max_length=5000),
+               confidential: bool = Form(False)):
+    with conn() as c:
+        load_case(c, cid)
+        casework.add_source(c, cid, kind if kind in casework.SOURCE_KINDS else "друго", title, url,
+                            parse_date(accessed) or "", note, confidential)
+    return RedirectResponse(f"/cases/{cid}#sources", status_code=303)
+
+
 @app.get("/cases/{cid}/export.json")
 def case_export(cid: int):
     with conn() as c:
@@ -646,6 +739,9 @@ def case_export(cid: int):
         ents, links, missing = graph.connect_all(c, ids)
         out = {"case": dict(case), "entities": [dict(e) for e in ents.values()], "items": [dict(i) for i in items],
                "links": [dict(r) for r in links], "notes": [dict(n) for n in notes],
+               "claims": [dict(k) for k in casework.claims(c, cid)], "replies": casework.replies(c, cid),
+               "sources": [dict(s) if not s["confidential"] else {"id": s["id"], "kind": s["kind"], "confidential": 1,
+                           "title": "поверителен източник", "accessed": s["accessed"]} for s in casework.sources(c, cid)],
                "exported": now(), "disclaimer": "Съвпаденията по име (≈) не са доказана самоличност."}
     return JSONResponse(out, headers={"Content-Disposition": f'attachment; filename="case-{cid}.json"'})
 

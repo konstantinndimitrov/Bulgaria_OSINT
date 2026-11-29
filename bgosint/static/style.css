@@ -230,3 +230,32 @@ a.chip:hover { border-color: var(--accent); text-decoration: none; }
   body { display: block; background: #fff; color: #000; }
   .card, .panel { border-color: #ccc; background: #fff; }
 }
+
+/* следи */
+.leads { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.lead { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 8px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lead header { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.lead-story { font: 600 11.5px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: 1px; }
+.lead-sentence { font-size: 15.5px; line-height: 1.45; margin: 2px 0; overflow-wrap: anywhere; }
+.lead p { margin: 0; }
+.lead details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.lead footer { margin-top: auto; padding-top: 6px; }
+.evidence { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; overflow-wrap: anywhere; }
+.evidence li { margin: 3px 0; }
+.evidence li.warning, .warn-t { color: var(--warn); }
+@media (max-width: 600px) { .leads { grid-template-columns: 1fr; } }
+
+/* казус: работно място */
+.status-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.status-bar form { display: inline; }
+.status-bar .step { padding: 5px 12px; border-radius: 14px; border: 1px solid var(--line2); background: transparent; color: var(--muted); font-weight: 500; }
+.status-bar .step.cur { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.status-bar .step:disabled { opacity: .55; cursor: not-allowed; }
+.claim { border-top: 1px solid var(--line); padding: 8px 0; display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; }
+.claim .state { font: 600 11.5px var(--mono); text-transform: uppercase; }
+.claim .state.open { color: var(--warn); } .claim .state.confirmed { color: var(--accent); } .claim .state.refuted { color: var(--muted); text-decoration: line-through; }
+.claim form { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.claim form input { flex: 1 1 200px; min-width: 0; }
+.claim.refuted .txt { text-decoration: line-through; color: var(--muted); }
+.reply.expired { color: var(--muted); } .reply.pending .state { color: var(--warn); } .reply.answered .state { color: var(--accent); }
+@media (max-width: 600px) { .claim { grid-template-columns: 1fr; } .claim form { grid-column: 1; } }

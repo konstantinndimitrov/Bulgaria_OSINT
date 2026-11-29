@@ -6,7 +6,7 @@
   <title>{% block title %}bulgaria_osint{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=8">
+  <link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
 {% set path = request.url.path %}
@@ -16,6 +16,7 @@
   <nav>
     <span class="nav-h">Разследване</span>
     <a href="/" class="{{ 'on' if path == '/' }}"><i>◉</i>Табло</a>
+    <a href="/leads" class="{{ 'on' if path.startswith('/leads') }}"><i>✱</i>Следи</a>
     <a href="/search" class="{{ 'on' if path.startswith('/search') }}"><i>⌕</i>Търсене</a>
     <a href="/path" class="{{ 'on' if path.startswith('/path') }}"><i>⇢</i>Път X → Y</a>
     <a href="/cases" class="{{ 'on' if path.startswith('/cases') }}"><i>▤</i>Казуси</a>

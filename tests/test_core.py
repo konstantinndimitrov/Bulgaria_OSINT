@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from bgosint import (analysis, db, declarations, donations, eop, eufunds, geo, graph, ingest_tr, media, nlp, ocr,
-                     opensanctions, ted, users)
+from bgosint import (analysis, casework, db, declarations, donations, eop, eufunds, geo, graph, ingest_tr, media, nlp, ocr,
+                     opensanctions, leads, ted, users)
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -294,10 +294,84 @@ def test_web(conn, tmp_path, monkeypatch):
     assert "Живот на фирмата" in w.get("/e/c:111111111").text
     assert conn.execute("SELECT count(*) FROM audit WHERE target='/match/decide'").fetchone()[0] >= 1
     assert "ГАМА ПРОЕКТ" in w.get("/eufunds").text
+    # следи → казус като работно място
+    assert "Започни разследване" in w.get("/").text and w.get("/leads?story=rigging").status_code == 200
+    r = w.post("/leads/start", data={"key": "rigging:c:111111111"})
+    lid = r.url.path.rsplit("/", 1)[-1]
+    assert "Твърдения за проверка" in r.text and "АЛФА ТЕСТ" in r.text
+    assert w.post("/leads/start", data={"key": "rigging:c:000"}).status_code == 404
+    assert w.post(f"/cases/{lid}/status", data={"status": "ready"}).status_code == 409
+    w.post(f"/cases/{lid}/hypothesis", data={"hypothesis": "Алфа и Делта са един играч"})
+    w.post(f"/cases/{lid}/claims", data={"text": "Общ управител", "url": "https://example.org/tr"})
+    w.post(f"/cases/{lid}/replies", data={"party": "АЛФА ТЕСТ", "channel": "имейл"})
+    w.post(f"/cases/{lid}/sources", data={"kind": "човек", "title": "служител в общината", "confidential": "true"})
+    claim = conn.execute("SELECT id FROM case_claims WHERE case_id=? AND ext_id IS NULL LIMIT 1", (lid,)).fetchone()[0]
+    assert w.post(f"/cases/{lid}/claims/{claim}", data={"status": "confirmed"}).status_code == 400  # без „как“
+    assert w.post(f"/cases/{lid}/claims/{claim}", data={"status": "confirmed", "how": "решение на КЗК"}).status_code == 200
+    page = w.get(f"/cases/{lid}").text
+    assert "Алфа и Делта са един играч" in page and "служител в общината" in page and "решение на КЗК" in page
+    ex = w.get(f"/cases/{lid}/export.json").json()
+    assert ex["claims"] and ex["replies"][0]["party"] == "АЛФА ТЕСТ"
+    assert "служител в общината" not in str(ex["sources"])  # поверителният източник не излиза
+    assert "Следа" in w.get("/cases").text
     # след първия потребител всичко изисква вход
     users.add(conn, "ana", "достатъчно-дълга-парола")
     assert w.get("/").status_code == 401
     assert w.get("/", auth=("ana", "достатъчно-дълга-парола")).status_code == 200
+
+
+def test_leads(conn):
+    found = {l["key"]: l for l in leads.generate(conn, limit=100)}
+    lead = found["politics_money:c:222222222"]  # ПЕП по име + еврофондове
+    assert lead["amount"] > 0 and "БЕТА ХОЛДИНГ ГРУП" in lead["sentence"] and "еврофондове" in lead["sentence"]
+    assert any(e["url"] for e in lead["evidence"])  # доказателство с линк (Kohesio)
+    assert any(m["tr_id"] == "p:hashB" for m in lead["matches"])  # ≈ ПЕТЪР ПРИМЕРОВ, за потвърждаване
+    assert "rigging:c:111111111" in found
+    assert all(l["amount"] for l in found.values() if l["story"] in ("politics_money", "fast_money", "offshore_money"))
+    assert "ГЕОРГИ НОВОВ НОВОВ има връзка" in found["sanctions:p:hashC"]["sentence"]  # лице: без „фирмата“
+    top = leads.generate(conn, limit=6, distinct=True)
+    assert len({l["entity_id"] for l in top}) == len(top)
+    assert leads.get(conn, "politics_money:c:222222222")["key"] == lead["key"]
+    assert leads.get(conn, "nope:c:1") is None and leads.get(conn, "politics_money:c:000") is None
+
+
+def test_case_workspace(conn):
+    cid = casework.start_from_lead(conn, leads.get(conn, "politics_money:c:222222222"))
+    assert casework.start_from_lead(conn, leads.get(conn, "politics_money:c:222222222")) == cid  # не дублира
+    case = conn.execute("SELECT * FROM cases WHERE id=?", (cid,)).fetchone()
+    assert case["status"] == "lead" and "БЕТА ХОЛДИНГ ГРУП" in case["hypothesis"]
+    assert {"c:222222222", "p:hashB"} <= {r[0] for r in conn.execute("SELECT entity_id FROM case_items WHERE case_id=?", (cid,))}
+    assert casework.sources(conn, cid)  # линковете от следата влизат в дневника
+    assert leads.get(conn, "politics_money:c:222222222")["case_id"] == cid
+    claims = casework.claims(conn, cid)
+    pep = next(k for k in claims if k["tr_id"] == "p:hashB")
+    assert pep["state"] == "open"
+    assert casework.set_status(conn, cid, "checking") == []
+    b = casework.blockers(conn, cid, "ready")
+    assert any("≈" in x for x in b) and any("не са проверени" in x for x in b)
+    # обикновено твърдение не се потвърждава без „как“
+    other = next(k for k in claims if not k["ext_id"])
+    with pytest.raises(ValueError):
+        casework.check_claim(conn, cid, other["id"], "confirmed", "")
+    for k in claims:
+        if k["ext_id"]:
+            casework.check_claim(conn, cid, k["id"], "confirmed" if k["tr_id"] == "p:hashB" else "refuted", "ЛК, проверено")
+        else:
+            casework.check_claim(conn, cid, k["id"], "confirmed", "документ в ТР")
+    # ≈ решението е за самоличност: записва се в базата и важи и извън казуса
+    assert conn.execute("SELECT status FROM match_decisions WHERE ext_id=? AND tr_id='p:hashB'", (pep["ext_id"],)).fetchone()[0] == "confirmed"
+    assert {k["state"] for k in casework.claims(conn, cid) if k["tr_id"] == "p:hashB"} == {"confirmed"}
+    assert casework.set_status(conn, cid, "ready") == []
+    # публикуване: нужно е право на отговор, с отговор или изтекъл срок
+    assert "никой не е потърсен" in casework.blockers(conn, cid, "published")[0]
+    casework.add_reply(conn, cid, "БЕТА ХОЛДИНГ ГРУП", "имейл", "2026-11-01")
+    rid = casework.replies(conn, cid)[0]["id"]
+    assert casework.replies(conn, cid)[0]["deadline"] == "2026-11-08"
+    assert casework.blockers(conn, cid, "published", today="2026-11-05")  # срокът тече
+    assert casework.blockers(conn, cid, "published", today="2026-11-09") == []  # срокът изтече без отговор
+    casework.answer_reply(conn, cid, rid, "Отказват коментар.")
+    assert casework.set_status(conn, cid, "published", today="2026-11-05") == []
+    assert casework.set_status(conn, cid, "checking") == []  # назад винаги може
 
 
 @pytest.mark.skipif(not ocr.tesseract(), reason="Tesseract не е инсталиран")

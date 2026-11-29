@@ -52,3 +52,20 @@
   <span><i class="ln donation"></i>дарение</span><span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln family"></i>≈ роднина</span><span><i class="ln ended"></i>заличена</span>
 </div>
 {%- endmacro %}
+
+{% macro lead_card(l) -%}
+<article class="lead">
+  <header><span class="lead-story">{{ l.title }}</span>{% if l.amount %}<b class="mono">{{ l.amount | money }} €</b>{% endif %}</header>
+  <p class="lead-sentence">{{ l.sentence }}</p>
+  <p>{{ ent(l.entity_id, l.name, l.kind) }} {{ uic(l.entity_id) }} {% for c in l.codes %}<span class="chip f-{{ c }}">{{ FLAG_NAMES.get(c, c) }}</span>{% endfor %}</p>
+  <details><summary>Доказателства ({{ l.evidence | length }}){% if l.matches %} · <span class="warn-t">≈ {{ l.matches | length }} съвпадения за потвърждаване</span>{% endif %}</summary>
+    <ul class="evidence">
+      {% for ev in l.evidence %}<li class="{{ ev.kind }}">{{ ev.text }} {% if ev.url %}<a class="src" href="{{ ev.url }}" target="{{ '_blank' if ev.url.startswith('http') }}" rel="noopener">{{ ev.source }} ↗</a>{% else %}<span class="src">{{ ev.source }}</span>{% endif %}</li>{% endfor %}
+      {% for mt in l.matches %}<li class="warning">≈ {{ mt.ext_name }} и <a href="/e/{{ mt.tr_id | urlencode }}">{{ mt.tr_name }}</a> може да са едно лице {{ conf(mt.confidence) }} <span class="src">{{ mt.source }}</span></li>{% endfor %}
+      {% for f in l.family %}<li class="warning">≈ {{ f.an }} – {{ f.bn }}: {{ f.role }}</li>{% endfor %}
+    </ul>
+  </details>
+  <footer>{% if l.case_id %}<a class="btn ghost" href="/cases/{{ l.case_id }}">▤ Отвори казуса</a>
+    {% else %}<form method="post" action="/leads/start"><input type="hidden" name="key" value="{{ l.key }}"><button>▶ Започни разследване</button></form>{% endif %}</footer>
+</article>
+{%- endmacro %}

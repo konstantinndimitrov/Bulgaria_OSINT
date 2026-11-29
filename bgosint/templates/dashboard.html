@@ -9,6 +9,11 @@
   <p class="muted">Или <a href="/path">намерете как са свързани двама</a> · <a href="/cases">отворете казус</a> · <a href="/docs">качете документ</a></p>
 </section>
 
+<section>
+  <h2>Следи за разследване <a class="more" href="/leads">всички →</a></h2>
+  <div class="leads">{% for l in leads %}{{ m.lead_card(l) }}{% else %}<p class="muted">Няма следи. Те се сглобяват от флаговете и търсят обществени пари и политически връзки: нужни са импортирани поръчки (TED/ЦАИС), еврофондове, дарения и ПЕП, след което флаговете се преизчисляват.</p>{% endfor %}</div>
+</section>
+
 <section class="kpis">
   <a class="kpi" href="/search?kind=company"><b>{{ stats.companies | money }}</b><span>фирми</span></a>
   <a class="kpi" href="/search?kind=person"><b>{{ stats.persons | money }}</b><span>лица</span></a>
