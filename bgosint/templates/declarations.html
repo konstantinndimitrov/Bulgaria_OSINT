@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Декларации на длъжностни лица · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Декларирани участия във фирми</h1>
+<p class="muted">От декларациите пред Комисията за противодействие на корупцията (register.cacbg.bg): дялове, акции и прехвърлени дялове,
+  посочени от самите длъжностни лица за себе си, съпруга и децата. ЕГН, адрес и телефон в публикуваните декларации са заличени.
+  Когато в Търговския регистър има лице със същото име в същата фирма, самоличността се потвърждава от декларацията.</p>
+<form class="big-search" action="/declarations"><input name="q" value="{{ q }}" placeholder="Длъжностно лице или фирма" aria-label="Филтър"><button>Филтрирай</button></form>
+<table class="tbl">
+  <thead><tr><th>Декларирал</th><th>Длъжност</th><th>Фирма</th><th>Участие</th><th class="num">Поръчки</th></tr></thead>
+  {% for r in rows %}
+  <tr><td>{{ m.ent(r.src, r.holder, 'person') }}{% if r.official %}<div class="muted small">свързано лице на {{ r.official }}</div>{% endif %}</td>
+    <td class="small">{{ r.pos or '' }}</td>
+    <td>{{ m.ent(r.dst, r.company, r.kind) }}{% if r.dst.startswith('decl:') %}<div class="muted small">не е открита в ТР по име</div>{% endif %}</td>
+    <td class="small">{{ r.role }}<div class="muted">{{ r.note }}</div></td><td class="num">{{ r.contracts or '' }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Няма данни. Пуснете <code>python -m bgosint declarations</code>.</td></tr>{% endfor %}
+</table>
+{% endblock %}

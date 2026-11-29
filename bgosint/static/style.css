@@ -126,6 +126,11 @@ section > .tbl, .tab > .tbl { display: block; overflow-x: auto; }
 .decide button.ok { background: transparent; color: var(--accent); border-color: var(--accent-dim); }
 .decide button.no { background: transparent; color: #ff8a8a; border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 td.hot { color: var(--warn); font-weight: 600; }
+#map { height: 640px; }
+.leaflet-container { background: var(--bg); }
+.chip.f-sanctioned { border-color: var(--danger); color: #fff; background: color-mix(in srgb, var(--danger) 35%, transparent); }
+.chip.f-declared, .chip.f-revolving_door, .chip.f-media_political { border-color: var(--pep); color: var(--pep); }
+.chip.f-phoenix { border-color: var(--warn); color: var(--warn); }
 .report { list-style: none; padding: 0; margin: 0; }
 .report li { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .report time { color: var(--muted); font-size: 12.5px; padding-top: 2px; }

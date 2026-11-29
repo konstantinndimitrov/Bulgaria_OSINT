@@ -14,6 +14,7 @@
     <form method="post" action="/watch/{{ e.id | urlencode }}"><button class="{{ 'on' if watched else 'ghost' }}">{{ '◉ Наблюдава се' if watched else '◎ Наблюдавай' }}</button></form>
     {% if e.id.startswith('c:') %}<form method="post" action="/e/{{ e.id | urlencode }}/refresh"><button class="ghost" title="Зарежда актуалното състояние на тази фирма от портала на Агенцията по вписванията">⟳ Актуално от ТР</button></form>{% endif %}
     <a class="btn ghost" href="/path?a={{ e.id | urlencode }}">⇢ Път от тук</a>
+    <a class="btn ghost" href="/export/{{ e.id | urlencode }}.graphml" title="Граф за Gephi, Neo4j, yEd">⤓ GraphML</a>
     <details class="drop"><summary class="btn ghost">▤ В казус</summary>
       <div class="drop-body">
         {% for c in cases %}<form method="post" action="/cases/{{ c.id }}/add"><input type="hidden" name="entity_id" value="{{ e.id }}"><button class="link">{{ c.title }}</button></form>{% endfor %}
@@ -34,6 +35,8 @@
   {% if e.capital %}<dt>Капитал</dt><dd>{{ e.capital }}</dd>{% endif %}
   {% if e.registered %}<dt>Вписана</dt><dd class="mono">{{ e.registered }}</dd>{% endif %}
   {% if ring %}<dt>Обръч</dt><dd><a href="/rings/{{ ring.ring_id }}">#{{ ring.ring_id }} около {{ ring.label }}</a> · {{ ring.companies }} фирми</dd>{% endif %}
+  {% if positions %}<dt>Мандати</dt><dd>{% for p in positions %}{{ p.post }} {{ p.start }} – {{ p.end or 'сега' }}{% if p.entity_id != e.id %}
+    <span class="muted small">(на ≈ {{ p.name }})</span>{% endif %}{{ '; ' if not loop.last }}{% endfor %}</dd>{% endif %}
   {% if broker %}<dt>Посредник</dt><dd>{{ 'ключово звено: без него обръчът се разпада' if broker.articulation else 'през него минават много от връзките' }}
     в <a href="/rings/{{ broker.ring_id }}">обръч #{{ broker.ring_id }}</a> <span class="muted small">(централност {{ broker.score }})</span></dd>{% endif %}
   {% if in_cases %}<dt>Казуси</dt><dd>{% for c in in_cases %}<a href="/cases/{{ c.id }}">{{ c.title }}</a>{{ ', ' if not loop.last }}{% endfor %}</dd>{% endif %}
@@ -44,7 +47,8 @@
 <nav class="tabs" role="tablist">
   <a href="#graph-tab" class="on">Граф</a>
   <a href="#links-tab">Връзки <small>{{ rows | length }}</small></a>
-  <a href="#time-tab">Хронология <small>{{ events | length }}</small></a>
+  {% if life %}<a href="#life-tab">Живот на фирмата <small>{{ life | length }}</small></a>{% endif %}
+  <a href="#time-tab">Промени в ТР <small>{{ events | length }}</small></a>
   {% if won or bought %}<a href="#contracts-tab">Поръчки <small>{{ won | length + bought | length }}</small></a>{% endif %}
   {% if bids %}<a href="#bids-tab">Участия <small>{{ bids | length }}</small></a>{% endif %}
   {% if eu %}<a href="#eu-tab">Еврофондове <small>{{ eu | length }}</small></a>{% endif %}
@@ -79,6 +83,18 @@
     </tbody>
   </table>
 </section>
+
+{% if life %}
+<section id="life-tab" class="tab">
+  <p class="muted">Всичко за фирмата на една времева линия: вписвания и заличавания, поръчки, еврофондове, дарения. Всеки ред е с източник.</p>
+  <ol class="report">
+    {% for f in life if f.kind == 'fact' %}
+    <li><time>{{ f.date or 'без дата' }}</time><p>{{ f.text }}
+      <span class="src">{% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.source }}</a>{% else %}{{ f.source }}{% endif %}</span></p></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
 
 <section id="time-tab" class="tab">
   <ul class="feed timeline">

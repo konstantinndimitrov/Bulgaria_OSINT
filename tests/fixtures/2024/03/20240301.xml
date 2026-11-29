@@ -4,11 +4,13 @@
   <Deed DeedStatus="N" CompanyName="АЛФА ТЕСТ" UIC="111111111" LegalForm="EOOD">
     <SubDeed SubUICType="MainCircumstances">
       <Managers FieldOperation="Erase" FieldIdent="00070" FieldEntryDate="2024-03-01T09:00:00"><Manager><Person><Indent>hashA</Indent><Name>ИВАН ТЕСТОВ</Name><IndentType>EGN</IndentType></Person></Manager></Managers>
+      <Liquidators FieldOperation="Add" FieldIdent="05020" FieldEntryDate="2024-03-01T09:00:00"><Liquidator><Subject><Indent>hashL</Indent><Name>ПЕНКА ЛИКВИДАТОРОВА</Name><IndentType>EGN</IndentType></Subject></Liquidator></Liquidators>
     </SubDeed>
   </Deed>
   <Deed DeedStatus="N" CompanyName="ДЕЛТА ТЕСТ" UIC="444444444" LegalForm="EOOD">
     <SubDeed SubUICType="MainCircumstances">
       <SoleCapitalOwner FieldOperation="Add" FieldIdent="00230" FieldEntryDate="2024-03-01T09:00:00"><Subject><Indent>hashS</Indent><Name>ДИМИТЪР ЙОРДАНОВ УЗУНОВ</Name><IndentType>EGN</IndentType></Subject></SoleCapitalOwner>
+      <Managers FieldOperation="Add" FieldIdent="00070" FieldEntryDate="2024-03-05T09:00:00"><Manager><Person><Indent>hashA</Indent><Name>ИВАН ТЕСТОВ</Name><IndentType>EGN</IndentType></Person></Manager></Managers>
     </SubDeed>
   </Deed>
   <Deed DeedStatus="N" CompanyName="БЕТА ХОЛДИНГ ГРУП" UIC="222222222" LegalForm="AD">

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DeclarationData><Personal><Name>Георги Новов Новов</Name><EGN>      </EGN><Address>      </Address></Personal>
+<Tables>
+<Table Num="10" Description="Дялове в дружества с ограничена отговорност и командитни дружества" Declared="True">
+<Row Num="1"><Cell Num="1" Description="Ном. по ред">1.</Cell><Cell Num="2" Description="Вид на имуществото">дялове</Cell><Cell Num="3" Description="Размер на дяловото участие">50%</Cell><Cell Num="4" Description="Наименование на дружеството">БЕТА ХОЛДИНГ ГРУП АД</Cell><Cell Num="5" Description="Седалище">София (столица)</Cell><Cell Num="6" Description="Стойност на дяловото участие">5000</Cell><Cell Num="7" Description="Име: собствено, бащино, фамилно">ГЕОРГИ НОВОВ НОВОВ</Cell></Row>
+<Row Num="2"><Cell Num="1">2.</Cell><Cell Num="2">дялове</Cell><Cell Num="3">100</Cell><Cell Num="4">ДЕЛТА ТЕСТ ЕООД</Cell><Cell Num="5">гр. София</Cell><Cell Num="6">100</Cell><Cell Num="7">Мария Иванова Новова</Cell></Row>
+<Row Num="3"><Cell Num="1">3.</Cell></Row>
+</Table>
+<Table Num="9" Description="Ценни книги" Declared="False"><Row Num="1"><Cell Num="1" Description="Ном. по ред">1.</Cell></Row></Table>
+</Tables></DeclarationData>

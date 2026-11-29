@@ -42,6 +42,11 @@ FLAG_NAMES = {
     "concentration": "Доминира поръчките на възложител",
     "single_bid_pair": "Повтарящи се поръчки с една оферта от един възложител",
     "donation_then_contract": "Поръчка до година след дарение",
+    "sanctioned": "Санкционен списък (ЕС, САЩ, Великобритания, ООН)",
+    "declared": "Декларирано участие на длъжностно лице (КПК)",
+    "revolving_door": "Въртяща се врата: политик и бизнес",
+    "phoenix": "Фирма „феникс“",
+    "media_political": "Медия, свързана с политик или дарител",
 }
 
 
@@ -77,6 +82,28 @@ def compute_flags(conn):
     for r in conn.execute(f"""SELECT DISTINCT m.dst, e.name, m.confidence c FROM links m JOIN entities e ON e.id = m.src
                                WHERE m.role = '{MATCH_ROLE}' AND m.src LIKE 'icij:%'""").fetchall():
         add(r["dst"], "offshore_leaks", f"{r['name']}, съвпадение по име, {conf_text(r['c'])}", conf_weight(3, r["c"]))
+    # санкции: самото лице/фирма в ТР и фирмите, в които съвпадащото лице има действаща роля
+    for r in conn.execute(f"""SELECT DISTINCT m.dst tid, e.name, t.detail, m.confidence c FROM tags t
+                               JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}'
+                               JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'санкции'""").fetchall():
+        detail = f"{r['name']}: {r['detail'][:160]}; съвпадение по име, {conf_text(r['c'])}"
+        add(r["tid"], "sanctioned", detail, conf_weight(6, r["c"]))
+        for l in conn.execute("""SELECT dst FROM links WHERE src=? AND until IS NULL AND dst LIKE 'c:%'
+                                 AND role NOT LIKE '≈%'""", (r["tid"],)).fetchall():
+            add(l[0], "sanctioned", detail, conf_weight(5, r["c"]))
+    for r in conn.execute("SELECT entity_id, detail FROM tags WHERE tag = 'санкции' AND entity_id LIKE 'c:%'").fetchall():
+        add(r[0], "sanctioned", r[1][:200], 6)
+    # декларирани от самите длъжностни лица участия (КПК): сигурна връзка, не съвпадение по име
+    for r in conn.execute("""
+        SELECT DISTINCT l.dst cid, h.name holder, coalesce(o.name, h.name) official, l.role,
+               (SELECT group_concat(DISTINCT detail) FROM tags t WHERE t.entity_id = coalesce(o.id, h.id) AND t.tag = 'ПЕП') pos
+        FROM links l JOIN entities h ON h.id = l.src
+        LEFT JOIN links r ON r.src = l.src AND r.role = 'декларира участие на'
+        LEFT JOIN entities o ON o.id = r.dst
+        WHERE l.role LIKE '%(КПК)' AND l.src LIKE 'kpk:%'""").fetchall():
+        who = r["holder"] if r["holder"] == r["official"] else f"{r['holder']} (свързано лице на {r['official']})"
+        add(r["cid"], "declared", f"{who}: {r['role']}; {(r['pos'] or '')[:120]}", 3)
+        add(r["cid"], "pep", f"{r['official']} декларира участие (КПК), потвърдено", 4)
     # роднини: собственост, прехвърлена между роднини (единият излиза, другият влиза до 90 дни)
     owner_roles = ",".join(f"'{x}'" for x in OWNER_ROLES)
     for r in conn.execute(f"""
@@ -168,6 +195,35 @@ def compute_flags(conn):
                              WHERE e.registered IS NOT NULL AND p.start BETWEEN e.registered AND date(e.registered, '+180 days')
                              GROUP BY p.beneficiary_id""").fetchall():
         add(r["beneficiary_id"], "eu_new", f"вписана {r['registered']}, проект от {r['s']}", 3)
+    # въртяща се врата: депутат (≈ лице от ТР) поема собственост/управление по време на мандата или до 2 г. след него
+    for r in conn.execute(f"""
+        SELECT DISTINCT l.dst cid, pep.name, p.start, p.end, l.since, l.role, m.confidence c FROM positions p
+        JOIN entities pep ON pep.id = p.entity_id
+        JOIN links m ON m.src = p.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= 60
+        JOIN links l ON l.src = m.dst AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител') AND l.since != ''
+        WHERE l.since BETWEEN p.start AND date(coalesce(p.end, '9999-12-31'), '+730 days')""").fetchall():
+        when = "по време на мандата" if not r["end"] or r["since"] <= r["end"] else f"след мандата (до {r['end']})"
+        add(r["cid"], "revolving_door", f"{r['name']} става {r['role']} на {r['since']}, {when}; {conf_text(r['c'])}",
+            conf_weight(3, r["c"]))
+    # фирма „феникс“: фирма с поръчки/еврофондове влиза в ликвидация, а същите хора до година откриват/поемат друга
+    for r in conn.execute(f"""
+        WITH liq AS (SELECT dst cid, min(since) d FROM links WHERE role IN ('ликвидатор', 'синдик') AND since != ''
+                     GROUP BY dst),
+             paid AS (SELECT winner_id cid FROM contracts UNION SELECT beneficiary_id FROM eu_projects)
+        SELECT DISTINCT liq.cid old, n.dst new, e.name person, liq.d, n.since FROM liq
+        JOIN paid ON paid.cid = liq.cid
+        JOIN links o ON o.dst = liq.cid AND o.src LIKE 'p:%' AND o.role IN ({owner_roles}, 'управител')
+        JOIN links n ON n.src = o.src AND n.dst != liq.cid AND n.dst LIKE 'c:%' AND n.role IN ({owner_roles}, 'управител')
+             AND n.since BETWEEN date(liq.d, '-90 days') AND date(liq.d, '+365 days')
+        JOIN entities e ON e.id = o.src""").fetchall():
+        add(r["old"], "phoenix", f"в ликвидация от {r['d']}; {r['person']} поема друга фирма на {r['since']}", 3)
+        add(r["new"], "phoenix", f"{r['person']} идва от фирма в ликвидация (от {r['d']})", 3)
+    collapse_flags(conn)
+    # медия, чийто собственик/управител е политик, роднина на политик или дарител
+    for r in conn.execute("""SELECT DISTINCT t.entity_id, group_concat(DISTINCT f.code) codes FROM tags t
+                             JOIN flags f ON f.entity_id = t.entity_id AND f.code IN ('pep', 'pep_family', 'donor', 'declared')
+                             WHERE t.tag = 'медия (СЕМ)' GROUP BY t.entity_id""").fetchall():
+        add(r[0], "media_political", "медия в регистъра на СЕМ; " + ", ".join(FLAG_NAMES[c] for c in r["codes"].split(",")), 2)
     collapse_flags(conn)
 
 

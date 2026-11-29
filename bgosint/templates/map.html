@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Карта · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Карта</h1>
+<p class="muted">Фирмите по населено място на седалището. Кръгът е толкова по-голям, колкото повече фирми има там;
+  червеното показва дела на фирмите с червени флагове. Кликнете за списък. Координати: GeoNames (CC BY).</p>
+<div class="controls card">
+  <label class="ctl">Размер по
+    <select id="layer"><option value="companies">брой фирми</option><option value="flagged" selected>фирми с флагове</option>
+      <option value="contracts">стойност на поръчките</option><option value="eu">еврофондове</option></select></label>
+</div>
+<div class="grid-side">
+  <div class="panel"><div id="map"></div></div>
+  <section class="card scroll" id="place"><p class="muted">Изберете населено място.</p></section>
+</div>
+{% endblock %}
+{% block scripts %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const map = L.map("map").setView([42.7, 25.4], 7);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 16, attribution: "© OpenStreetMap" }).addTo(map);
+let data = [], layer = L.layerGroup().addTo(map);
+const fmt = (v) => Math.round(v).toLocaleString("bg-BG");
+function draw() {
+  layer.clearLayers();
+  const key = document.getElementById("layer").value;
+  const max = Math.max(1, ...data.map((d) => d[key]));
+  data.filter((d) => d[key] > 0).forEach((d) => {
+    const share = d.companies ? d.flagged / d.companies : 0;
+    L.circleMarker([d.lat, d.lon], {
+      radius: 3 + 30 * Math.sqrt(d[key] / max), weight: 1, color: "#0008",
+      fillColor: share > 0.2 ? "#ff4d4d" : share > 0.05 ? "#ffb020" : "#3dffa2", fillOpacity: 0.65,
+    }).bindTooltip(`${esc(d.name)}: ${fmt(d.companies)} фирми, ${fmt(d.flagged)} с флагове, поръчки ${fmt(d.contracts)} €, ЕС ${fmt(d.eu)} €`)
+      .on("click", () => showPlace(d.name)).addTo(layer);
+  });
+}
+async function showPlace(name) {
+  const rows = await (await fetch("/api/map/place?name=" + encodeURIComponent(name))).json();
+  document.getElementById("place").innerHTML = `<h2>${esc(name)}</h2><table class="tbl">` +
+    rows.map((r) => `<tr><td><a href="/e/${encodeURIComponent(r.id)}">${esc(r.name)}</a></td><td class="num">${r.score ? "⚑ " + r.score : ""}</td></tr>`).join("") + "</table>";
+}
+fetch("/api/map").then((r) => r.json()).then((d) => { data = d; draw(); });
+document.getElementById("layer").addEventListener("change", draw);
+</script>
+{% endblock %}

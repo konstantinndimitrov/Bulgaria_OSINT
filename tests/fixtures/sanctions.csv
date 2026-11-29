@@ -1,0 +1,3 @@
+"id","schema","name","aliases","birth_date","countries","addresses","identifiers","sanctions","phones","emails","program_ids","dataset","first_seen","last_seen","last_change"
+"NK-1","Person","GEORGI NOVOV NOVOV","ГЕОРГИ НОВОВ НОВОВ","","ru","","","EU Council Regulation 269/2014","","","","EU Financial Sanctions","2026-01-01","2026-01-01","2026-01-01"
+"NK-2","Company","FAR AWAY LLC","","","us","","","OFAC SDN","","","","US OFAC","2026-01-01","2026-01-01","2026-01-01"

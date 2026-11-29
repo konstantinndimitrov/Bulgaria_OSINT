@@ -8,6 +8,11 @@
   <section class="card scroll"><h2>Текст</h2><pre class="doc-text">{{ doc.text | truncate(60000) }}</pre></section>
   <section class="card"><h2>Открити обекти ({{ hits | length }})</h2>
     <table class="tbl">{% for h in hits %}<tr><td>{{ m.ent(h.entity_id, h.name, h.kind, h.score) }}<div class="muted small">по „{{ h.match }}“</div></td></tr>
-      {% else %}<tr><td class="muted">Няма разпознати ЕИК или известни имена.</td></tr>{% endfor %}</table></section>
+      {% else %}<tr><td class="muted">Няма разпознати ЕИК или известни имена.</td></tr>{% endfor %}</table>
+    {% if unknown %}<h2>Непознати за базата ({{ unknown | length }})</h2>
+    <p class="muted small">Имена и ЕИК от документа, които не са в базата. За фирма с ЕИК отворете профила и натиснете „Актуално от ТР“.</p>
+    <table class="tbl">{% for kind, text in unknown %}<tr><td><span class="tag">{{ kind }}</span></td>
+      <td>{% if kind == 'ЕИК' %}<a href="/e/c:{{ text }}">{{ text }}</a>{% else %}<a href="/search?q={{ text | urlencode }}">{{ text }}</a>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+  </section>
 </div>
 {% endblock %}

@@ -59,6 +59,12 @@ CREATE INDEX IF NOT EXISTS tenders_bidder ON tenders(bidder_id);
 CREATE TABLE IF NOT EXISTS match_decisions(
   ext_id TEXT, tr_id TEXT, status TEXT NOT NULL, decided TEXT, note TEXT, PRIMARY KEY(ext_id, tr_id)
 );
+CREATE TABLE IF NOT EXISTS positions(entity_id TEXT, post TEXT, start TEXT, end TEXT, source TEXT,
+  PRIMARY KEY(entity_id, post, start));
+CREATE TABLE IF NOT EXISTS audit(at TEXT, user TEXT, action TEXT, target TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS places(name_norm TEXT PRIMARY KEY, name TEXT, lat REAL, lon REAL);
+CREATE TABLE IF NOT EXISTS company_place(entity_id TEXT PRIMARY KEY, place TEXT);
+CREATE INDEX IF NOT EXISTS company_place_place ON company_place(place);
 CREATE TABLE IF NOT EXISTS brokers(entity_id TEXT, ring_id INTEGER, score REAL, articulation INTEGER);
 CREATE INDEX IF NOT EXISTS brokers_entity ON brokers(entity_id);
 CREATE TABLE IF NOT EXISTS events(entity_id TEXT, date TEXT, kind TEXT, text TEXT, source TEXT);

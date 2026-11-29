@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from bgosint import analysis, db, donations, eufunds, graph, ingest_tr, ocr, opensanctions, ted
+from bgosint import (analysis, db, declarations, donations, eop, eufunds, geo, graph, ingest_tr, media, nlp, ocr,
+                     opensanctions, ted, users)
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -42,6 +43,10 @@ def conn(tmp_path):
     opensanctions.import_csv(c, FIX / "bg_parliament.csv", "bg_parliament")
     donations.store(c, 93, "Избори тест", DONATIONS)
     eufunds.import_csv(c, FIX / "BG-pp21-27-test.csv")
+    eop.import_csv(c, FIX / "eop" / "contracts2024-eop.csv", "ЦАИС ЕОП")
+    declarations.import_year(c, "2025", FIX / "kpk")
+    opensanctions.import_sanctions(c, FIX / "sanctions.csv")
+    opensanctions.import_positions(c, FIX / "bg_parliament.ftm.json")
     db.reindex(c)
     analysis.run(c)
     return c
@@ -180,6 +185,55 @@ def test_report(conn):
     assert "## Хронология" in md and "TED" in md
 
 
+def test_kpk_declaration_confirms_identity(conn):
+    """Длъжностното лице декларира дял в Бета; в ТР Бета има лице със същото име: самоличността е потвърдена."""
+    rows = declarations.holdings(FIX / "kpk" / "2025" / "TEST-1.xml")
+    assert [r["company"] for r in rows] == ["БЕТА ХОЛДИНГ ГРУП АД", "ДЕЛТА ТЕСТ ЕООД"]
+    assert conn.execute("SELECT 1 FROM links WHERE src='kpk:георги новов новов' AND dst='c:222222222' "
+                        "AND role='декларирани дялове (КПК)'").fetchone()
+    link = conn.execute("SELECT confidence, note FROM links WHERE src='kpk:георги новов новов' AND dst='p:hashC'").fetchone()
+    assert link["confidence"] == 100 and "КПК" in link["note"]
+    # съпругата е свързано лице по декларация, не догадка
+    assert conn.execute("SELECT 1 FROM links WHERE src='kpk:мария иванова новова' AND dst='kpk:георги новов новов' "
+                        "AND role='декларира участие на'").fetchone()
+    assert "declared" in {r[0] for r in conn.execute("SELECT code FROM flags WHERE entity_id='c:444444444'")}
+
+
+def test_national_procurement_dedupes_ted(conn):
+    rows = conn.execute("SELECT * FROM contracts WHERE id LIKE 'eop:%'").fetchall()
+    assert len(rows) == 1  # първият ред е същият договор като в TED
+    assert rows[0]["winner_id"] == "c:444444444" and round(rows[0]["value"]) == 50000 and rows[0]["bids"] == 2
+
+
+def test_sanctions_positions_phoenix(conn):
+    flags = lambda eid: {r[0] for r in conn.execute("SELECT code FROM flags WHERE entity_id=?", (eid,))}  # noqa: E731
+    assert conn.execute("SELECT count(*) FROM tags WHERE tag='санкции'").fetchone()[0] == 1  # само свързаният с ТР
+    assert "sanctioned" in flags("p:hashC") and "sanctioned" in flags("c:222222222")
+    assert conn.execute("SELECT start, end FROM positions WHERE entity_id='os:Q3'").fetchone()[:] == ("2023-01-01", "2024-01-01")
+    assert "revolving_door" in flags("c:444444444")  # депутат до 2024-01-01, собственик от 2024-01-15
+    assert "phoenix" in flags("c:111111111") and "phoenix" in flags("c:444444444")
+
+
+def test_media_geo_nlp_users():
+    page = ("<td>4 ВЕНДЕТА ЕООД</td><td>ЕИК</td><td>202189306</td><td>Органи на управление</td><td>Петър Димитров Димов</td>"
+            "<td>Едноличен собственик на капитала&nbsp;</td><td>Петър Димитров Димов</td><td>Договори за разпространение</td>")
+    item = media.parse(page)[0]
+    assert item["uic"] == "202189306" and "Едноличен собственик на капитала: Петър Димитров Димов" in item["owners"]
+    assert geo.settlement("Държава: БЪЛГАРИЯ Населено място: гр. Исперих, п.к. 7400") == "исперих"
+    assert geo.settlement("София (столица)") == "софия"
+    text = "Договор между „Алфа Тест“ ЕООД, ЕИК 111111111, представлявано от Иван Петров Иванов, и ГАМА ПРОЕКТ ЕООД."
+    assert "Иван Петров Иванов" in nlp.people(text)
+    assert {"Алфа Тест ЕООД", "ГАМА ПРОЕКТ ЕООД"} <= nlp.companies(text)
+    c = db.connect(":memory:")
+    with pytest.raises(ValueError):
+        users.add(c, "ana", "къса")
+    users.add(c, "ana", "достатъчно-дълга-парола")
+    import base64
+    ok = "Basic " + base64.b64encode("ana:достатъчно-дълга-парола".encode()).decode()
+    bad = "Basic " + base64.b64encode(b"ana:wrong-password").decode()
+    assert users.check(c, ok) == "ana" and users.check(c, bad) is None
+
+
 def test_donations_and_eufunds(conn):
     assert conn.execute("SELECT count(*), sum(amount) FROM donations").fetchone()[:] == (2, 5100.0)
     assert conn.execute("SELECT party FROM donations LIMIT 1").fetchone()[0] == "ПАРТИЯ ТЕСТ"  # без „- Партия“
@@ -232,7 +286,17 @@ def test_web(conn, tmp_path, monkeypatch):
     assert "Доставчици" in w.get("/e/c:000000001").text
     r = w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "rejected"})
     assert r.status_code == 200 and not conn.execute("SELECT 1 FROM links WHERE src='os:Q1' AND dst='p:hashB'").fetchone()
+    for url in ["/map", "/api/map", "/media", "/sanctions", "/declarations", "/audit", "/e/c:111111111",
+                "/export/c:111111111.graphml", f"/cases/{cid}/export.graphml"]:
+        assert w.get(url).status_code == 200, url
+    assert "<graphml" in w.get("/export/c:111111111.graphml").text
+    assert "Живот на фирмата" in w.get("/e/c:111111111").text
+    assert conn.execute("SELECT count(*) FROM audit WHERE target='/match/decide'").fetchone()[0] >= 1
     assert "ГАМА ПРОЕКТ" in w.get("/eufunds").text
+    # след първия потребител всичко изисква вход
+    users.add(conn, "ana", "достатъчно-дълга-парола")
+    assert w.get("/").status_code == 401
+    assert w.get("/", auth=("ana", "достатъчно-дълга-парола")).status_code == 200
 
 
 @pytest.mark.skipif(not ocr.tesseract(), reason="Tesseract не е инсталиран")

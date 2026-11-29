@@ -1,0 +1,2 @@
+{"id":"occ-1","schema":"Occupancy","properties":{"holder":["Q3"],"post":["Q18924508"],"startDate":["2023-01-01"],"endDate":["2024-01-01"],"status":["ended"]}}
+{"id":"Q3","schema":"Person","properties":{"name":["YORDAN DIMITROV UZUNOV"]}}

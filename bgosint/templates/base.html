@@ -6,7 +6,7 @@
   <title>{% block title %}bulgaria_osint{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=7">
+  <link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
 {% set path = request.url.path %}
@@ -30,9 +30,14 @@
     <a href="/eufunds" class="{{ 'on' if path.startswith('/eufunds') }}"><i>✦</i>Еврофондове</a>
     <a href="/donations" class="{{ 'on' if path.startswith('/donations') }}"><i>♦</i>Дарения за партии</a>
     <a href="/peps" class="{{ 'on' if path.startswith('/peps') }}"><i>♜</i>Политически лица</a>
+    <a href="/declarations" class="{{ 'on' if path.startswith('/declarations') }}"><i>✎</i>Декларации (КПК)</a>
+    <a href="/sanctions" class="{{ 'on' if path.startswith('/sanctions') }}"><i>⛔</i>Санкции</a>
+    <a href="/media" class="{{ 'on' if path.startswith('/media') }}"><i>📺</i>Медии</a>
+    <a href="/map" class="{{ 'on' if path.startswith('/map') }}"><i>⌖</i>Карта</a>
     <a href="/offshore" class="{{ 'on' if path.startswith('/offshore') }}"><i>⚓</i>Офшорни връзки</a>
     <span class="nav-h">Система</span>
     <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
+    <a href="/audit" class="{{ 'on' if path.startswith('/audit') }}"><i>☰</i>Дневник</a>
   </nav>
   <p class="side-foot">Данни от публични регистри. Всеки факт е с източник и дата. ≈ означава съвпадение по име, не доказана самоличност.</p>
 </aside>

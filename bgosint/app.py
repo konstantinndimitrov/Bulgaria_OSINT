@@ -6,12 +6,12 @@ from datetime import date as Date, datetime
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import analysis, db, graph, match, ocr, report, tr_portal
+from . import analysis, db, graph, match, nlp, ocr, report, tr_portal, users
 from .analysis import FLAG_NAMES
 
 HERE = Path(__file__).parent
@@ -25,6 +25,24 @@ MAX_UPLOAD = 20 * 1024 * 1024
 
 def conn():
     return closing(db.connect(os.environ.get("BGOSINT_DB", "bgosint.db")))
+
+
+@app.middleware("http")
+async def auth_and_audit(request: Request, call_next):
+    """Вход само ако има добавени потребители; всяко действие (POST) се записва в дневника."""
+    with conn() as c:
+        if users.enabled(c) and not request.url.path.startswith("/static"):
+            user = users.check(c, request.headers.get("authorization"))
+            if not user:
+                return Response("Нужен е вход", status_code=401, headers={"WWW-Authenticate": 'Basic realm="bulgaria_osint"'})
+        else:
+            user = ""
+    request.state.user = user
+    response = await call_next(request)
+    if request.method == "POST" and response.status_code < 400:
+        with conn() as c:
+            users.audit(c, user, "POST", request.url.path)
+    return response
 
 
 def now():
@@ -141,10 +159,112 @@ def entity(request: Request, eid: str):
             in_cases=c.execute("SELECT c.* FROM case_items i JOIN cases c ON c.id=i.case_id WHERE i.entity_id=?", (eid,)).fetchall(),
             years=c.execute("SELECT min(substr(since,1,4)) FROM links WHERE since != ''").fetchone()[0] or "2021",
             refreshed=request.query_params.get("refreshed"))
+        ctx["positions"] = c.execute("""SELECT p.*, e.name FROM positions p JOIN entities e ON e.id = p.entity_id
+                                        WHERE p.entity_id = ? OR p.entity_id IN (SELECT src FROM links WHERE dst = ?
+                                        AND role LIKE '≈%' AND confidence >= 60) ORDER BY p.start""", (eid, eid)).fetchall()
+        neighbours = {r["src"] for r in rows} | {r["dst"] for r in rows} | {eid}
+        ctx["life"] = report.build(c, [eid] + sorted(neighbours - {eid}), rows)["facts"] if e["kind"] == "company" else []
     ctx["won_total"] = sum(c["value"] or 0 for c in ctx["won"])
     ctx["eu_total"] = sum(p["eu_budget"] or 0 for p in ctx["eu"])
     ctx["bought_total"] = sum(s["v"] or 0 for s in ctx["suppliers"])
     return render(request, "entity.html", **ctx)
+
+
+# ---------- карта, медии, санкции, декларации, експорт ----------
+
+@app.get("/map", response_class=HTMLResponse)
+def map_page(request: Request):
+    return render(request, "map.html")
+
+
+@app.get("/api/map")
+def api_map(layer: str = "flagged"):
+    """По населено място: брой фирми, фирми с флагове, стойност на поръчките и еврофондовете."""
+    with conn() as c:
+        rows = c.execute("""
+            SELECT p.name, p.lat, p.lon, count(*) companies,
+                   sum(cp.entity_id IN (SELECT entity_id FROM flags)) flagged,
+                   coalesce(sum((SELECT sum(value) FROM contracts WHERE winner_id = cp.entity_id)), 0) contracts,
+                   coalesce(sum((SELECT sum(eu_budget) FROM eu_projects WHERE beneficiary_id = cp.entity_id)), 0) eu
+            FROM company_place cp JOIN places p ON p.name_norm = cp.place GROUP BY cp.place""").fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.get("/api/map/place")
+def api_map_place(name: str):
+    with conn() as c:
+        rows = c.execute("""SELECT e.id, e.name, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id = e.id) score
+                            FROM company_place cp JOIN places p ON p.name_norm = cp.place JOIN entities e ON e.id = cp.entity_id
+                            WHERE p.name = ? ORDER BY score DESC LIMIT 50""", (name,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.get("/media", response_class=HTMLResponse)
+def media_page(request: Request):
+    with conn() as c:
+        rows = c.execute("""SELECT e.id, e.name, t.detail, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id = e.id) score,
+                              (SELECT group_concat(code) FROM flags f WHERE f.entity_id = e.id) codes
+                            FROM tags t JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'медия (СЕМ)'
+                            ORDER BY score DESC, e.name""").fetchall()
+    return render(request, "media.html", rows=rows)
+
+
+@app.get("/sanctions", response_class=HTMLResponse)
+def sanctions_page(request: Request):
+    with conn() as c:
+        rows = c.execute("""SELECT e.id, e.name, e.kind, e.country, t.detail,
+                              (SELECT group_concat(m.dst || '|' || coalesce(m.confidence, '')) FROM links m
+                               WHERE m.src = e.id AND m.role LIKE '≈%') matches
+                            FROM tags t JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'санкции'
+                            ORDER BY matches IS NULL, e.name LIMIT 2000""").fetchall()
+    return render(request, "sanctions.html", rows=rows)
+
+
+@app.get("/declarations", response_class=HTMLResponse)
+def declarations_page(request: Request, q: str = ""):
+    with conn() as c:
+        rows = c.execute("""SELECT l.src, h.name holder, l.dst, co.name company, co.kind, l.role, l.note, l.source,
+                              (SELECT group_concat(DISTINCT detail) FROM tags t WHERE t.entity_id = l.src AND t.tag = 'ПЕП') pos,
+                              (SELECT name FROM entities WHERE id = (SELECT dst FROM links r WHERE r.src = l.src
+                               AND r.role = 'декларира участие на' LIMIT 1)) official,
+                              (SELECT count(*) FROM contracts WHERE winner_id = l.dst) contracts
+                            FROM links l JOIN entities h ON h.id = l.src JOIN entities co ON co.id = l.dst
+                            WHERE l.role LIKE '%(КПК)' AND (h.name_norm LIKE ? OR co.name_norm LIKE ?)
+                            ORDER BY contracts DESC, h.name LIMIT 1000""", (f"%{db.norm(q)}%",) * 2).fetchall()
+    return render(request, "declarations.html", rows=rows, q=q)
+
+
+def graphml(ents, edges):
+    import io
+    import networkx as nx
+    g = nx.MultiDiGraph()
+    for i, e in ents.items():
+        g.add_node(i, label=e["name"], kind=e["kind"], score=int(e["score"] or 0))
+    for r in edges:
+        if r["src"] in ents and r["dst"] in ents:
+            g.add_edge(r["src"], r["dst"], label=r["role"], since=r["since"] or "", until=r["until"] or "",
+                       source=r["source"] or "")
+    buf = io.BytesIO()
+    nx.write_graphml(g, buf)
+    return buf.getvalue()
+
+
+@app.get("/export/{eid:path}.graphml")
+def export_entity(eid: str, depth: int = Query(2, ge=1, le=3), date: str = "", groups: str = ""):
+    """Граф за Gephi, Neo4j (APOC), yEd: околността на обекта."""
+    with conn() as c:
+        ents, edges, _ = graph.subgraph(c, eid, depth, parse_date(date), parse_groups(groups), limit=2000)
+    return PlainTextResponse(graphml(ents, edges), media_type="application/xml",
+                             headers={"Content-Disposition": 'attachment; filename="graph.graphml"'})
+
+
+@app.get("/cases/{cid}/export.graphml")
+def export_case(cid: int):
+    with conn() as c:
+        _, items, _, _ = load_case(c, cid)
+        ents, links, _ = graph.connect_all(c, [i["entity_id"] for i in items])
+    return PlainTextResponse(graphml(ents, links), media_type="application/xml",
+                             headers={"Content-Disposition": f'attachment; filename="case-{cid}.graphml"'})
 
 
 # ---------- съвпадения: потвърждаване от журналист ----------
@@ -533,17 +653,13 @@ def case_export(cid: int):
 # ---------- документи ----------
 
 def find_entities(c, text):
-    """ЕИК в текста и имена на известни фирми/лица (поредици от 2-4 думи с главни букви)."""
-    hits = {}
-    for uic in set(re.findall(r"\b(\d{9}|\d{13})\b", text)):
-        r = c.execute("SELECT id FROM entities WHERE id=?", ("c:" + uic,)).fetchone()
-        if r:
-            hits[r["id"]] = f"ЕИК {uic}"
+    """ЕИК, лица и фирми от текста, които са в базата."""
+    known, _ = nlp.analyse(c, text)
     words = r"[А-ЯЁЪЬЮЯA-Z][А-Яа-яЁёЪъЬьЮюЯяA-Za-z\-]+"
-    for m in set(re.findall(rf"(?:{words}\s+){{1,3}}{words}", text)):
+    for m in set(re.findall(rf"(?:{words}\s+){{1,3}}{words}", text)):  # и известни имена извън модела на nlp
         for r in c.execute("SELECT id FROM entities WHERE name_norm=? LIMIT 5", (db.norm(m),)):
-            hits.setdefault(r["id"], m)
-    return hits
+            known.setdefault(r["id"], m)
+    return known
 
 
 @app.get("/docs", response_class=HTMLResponse)
@@ -587,10 +703,21 @@ def doc_page(request: Request, did: int):
             raise HTTPException(404, "Няма такъв документ")
         hits = c.execute("""SELECT h.*, e.name, e.kind, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=e.id) score
                             FROM doc_hits h JOIN entities e ON e.id = h.entity_id WHERE doc_id=? ORDER BY score DESC""", (did,)).fetchall()
-    return render(request, "doc.html", doc=doc, hits=hits)
+        _, unknown = nlp.analyse(c, doc["text"] or "")
+    return render(request, "doc.html", doc=doc, hits=hits, unknown=unknown)
 
 
 # ---------- източници ----------
+
+@app.get("/audit", response_class=HTMLResponse)
+def audit_page(request: Request):
+    with conn() as c:
+        rows = c.execute("SELECT * FROM audit ORDER BY at DESC LIMIT 500").fetchall()
+        decisions = c.execute("""SELECT d.*, s.name sname, t.name tname FROM match_decisions d
+                                 LEFT JOIN entities s ON s.id = d.ext_id LEFT JOIN entities t ON t.id = d.tr_id
+                                 ORDER BY d.decided DESC LIMIT 200""").fetchall()
+    return render(request, "audit.html", rows=rows, decisions=decisions)
+
 
 @app.get("/sources", response_class=HTMLResponse)
 def sources_page(request: Request):
