@@ -29,7 +29,7 @@
     <table class="tbl">
       {% for r in risky %}
       <tr><td>{{ m.ent(r.id, r.name, r.kind) }}</td><td>{{ m.codes(r.codes) }}</td><td class="num">{{ m.risk(r.score) }}</td></tr>
-      {% else %}<tr><td class="muted">Няма изчислени флагове. Пуснете <code>python -m bgosint update</code>.</td></tr>{% endfor %}
+      {% else %}<tr><td class="muted">Няма изчислени флагове. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
     </table>
   </section>
   <section class="card">

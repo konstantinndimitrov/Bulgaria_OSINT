@@ -20,7 +20,7 @@
       <tr><td class="mono">{{ d.date }}</td><td>{{ m.ent(d.donor_id, d.donor_name) }}<div class="muted small">{{ d.election }}</div></td>
         <td>{{ m.ent(d.party_id, d.party) }}</td><td class="num mono">{{ (d.amount + d.value) | money }}</td>
         <td>{% for mid in (d.matches or '').split(',') if mid %}<a class="chip" href="/e/{{ mid | urlencode }}">≈ {{ loop.index }}</a>{% endfor %}</td></tr>
-      {% else %}<tr><td colspan="5">Няма дарения. Пуснете <code>python -m bgosint donations</code>.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="5">Няма дарения. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
     </table>
     <p class="pager">{% if page > 1 %}<a href="{{ request.url.include_query_params(page=page - 1) }}">← назад</a>{% endif %}
       <span class="muted">страница {{ page }}</span>

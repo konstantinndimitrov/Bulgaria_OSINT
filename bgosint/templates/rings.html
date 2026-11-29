@@ -11,6 +11,6 @@
   {% for r in rings %}
   <tr><td class="mono">{{ r.ring_id }}</td><td><a href="/rings/{{ r.ring_id }}">{{ r.label }}</a></td><td class="num">{{ r.companies }}</td>
     <td class="num">{{ r.persons }}</td><td class="num mono">{{ r.contracts_value | money }}</td><td class="num">{{ m.risk(r.score) }}</td></tr>
-  {% else %}<tr><td colspan="6">Няма открити обръчи. Пуснете <code>python -m bgosint analyze</code>.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="6">Няма открити обръчи. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
 </table>
 {% endblock %}

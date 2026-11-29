@@ -9,6 +9,6 @@
   {% for r in rows %}
   <tr><td>{{ m.ent(r.id, r.name, r.kind) }}<div class="muted small">{{ r.country or '' }}</div></td><td class="small">{{ r.detail | truncate(200) }}</td>
     <td>{% for mm in (r.matches or '').split(',') if mm %}{% set tid, c = mm.split('|') %}<a class="chip" href="/e/{{ tid | urlencode }}">≈ {{ c }}%</a>{% endfor %}</td></tr>
-  {% else %}<tr><td colspan="3" class="muted">Няма данни. Пуснете <code>python -m bgosint opensanctions</code>.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="3" class="muted">Няма данни. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
 </table>
 {% endblock %}

@@ -44,7 +44,13 @@
 
 OCR изисква Tesseract: `winget install UB-Mannheim.TesseractOCR`. Българският модел се сваля сам в `data/tessdata` при първа употреба.
 
-## Старт
+## Старт с един клик
+
+Двоен клик на **`start.cmd`**. При първо пускане създава Python средата, сваля готовата база от последния
+GitHub release (`bgosint-db.zip`) и отваря http://127.0.0.1:8000. Нужни са Python и вход в GitHub CLI (`gh auth login`),
+защото repo-то е частно.
+
+## Ръчен старт и пълно обновяване
 
 ```powershell
 python -m venv .venv

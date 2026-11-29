@@ -203,6 +203,7 @@ def test_national_procurement_dedupes_ted(conn):
     rows = conn.execute("SELECT * FROM contracts WHERE id LIKE 'eop:%'").fetchall()
     assert len(rows) == 1  # първият ред е същият договор като в TED
     assert rows[0]["winner_id"] == "c:444444444" and round(rows[0]["value"]) == 50000 and rows[0]["bids"] == 2
+    assert rows[0]["id"] == "eop:contracts2024-eop:1"  # файл + ред: позициите с общ документ не се презаписват
 
 
 def test_sanctions_positions_phoenix(conn):

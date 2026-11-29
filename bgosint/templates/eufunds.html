@@ -21,7 +21,7 @@
         <td class="small">{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.name | truncate(100) }}</a>{% else %}{{ p.name | truncate(100) }}{% endif %}
           <div class="muted mono">{{ p.code }}</div></td>
         <td class="small muted">{{ p.programme | truncate(60) }} · {{ p.fund }}</td><td class="num mono">{{ p.eu_budget | money }}</td></tr>
-      {% else %}<tr><td colspan="5">Няма проекти. Пуснете <code>python -m bgosint eufunds</code>.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="5">Няма проекти. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
     </table>
     <p class="pager">{% if page > 1 %}<a href="{{ request.url.include_query_params(page=page - 1) }}">← назад</a>{% endif %}
       <span class="muted">страница {{ page }}</span>

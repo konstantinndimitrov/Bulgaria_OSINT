@@ -104,7 +104,7 @@ def field(row, *names):
 def import_csv(conn, path, source):
     idx, n, dup = ted_index(conn), 0, 0
     with open(path, encoding="utf-8-sig", newline="") as f:
-        for raw in csv.DictReader(f):
+        for i, raw in enumerate(csv.DictReader(f)):
             row = {(k or "").strip().lower(): v for k, v in raw.items()}
             buyer, winner = eik(field(row, "ЕИК на възложителя")), eik(field(row, "ЕИК на изпълнителя"))
             wname = field(row, "Изпълнител")
@@ -122,9 +122,9 @@ def import_csv(conn, path, source):
                 dup += 1
                 continue
             bids = field(row, "Брой оферти")
-            doc = field(row, "Номер на документ", "ID на документ", "Пореден номер")
             unique = field(row, "Уникален номер на поръчката", "УНП")
-            c = dict(id=f"eop:{source}:{doc}", notice=unique, buyer_id=buyer, buyer_name=field(row, "Възложител"),
+            # един документ може да съдържа договори по няколко обособени позиции: ключът е файл + ред
+            c = dict(id=f"eop:{Path(path).stem}:{i}", notice=unique, buyer_id=buyer, buyer_name=field(row, "Възложител"),
                      winner_id=winner, winner_name=wname, value=value, currency="EUR", date=d,
                      procedure=field(row, "Обект на поръчката", "Обект"), bids=int(bids) if bids.isdigit() else None,
                      cpv=None, title=field(row, "Предмет на договора", "Предмет на поръчката"),

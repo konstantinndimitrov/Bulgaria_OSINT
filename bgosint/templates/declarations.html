@@ -13,6 +13,6 @@
     <td class="small">{{ r.pos or '' }}</td>
     <td>{{ m.ent(r.dst, r.company, r.kind) }}{% if r.dst.startswith('decl:') %}<div class="muted small">не е открита в ТР по име</div>{% endif %}</td>
     <td class="small">{{ r.role }}<div class="muted">{{ r.note }}</div></td><td class="num">{{ r.contracts or '' }}</td></tr>
-  {% else %}<tr><td colspan="5" class="muted">Няма данни. Пуснете <code>python -m bgosint declarations</code>.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="5" class="muted">Няма данни. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
 </table>
 {% endblock %}
