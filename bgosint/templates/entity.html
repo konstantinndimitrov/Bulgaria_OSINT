@@ -103,7 +103,7 @@
   {% if won %}<h2>Спечелени поръчки · {{ won_total | money }} €</h2>
   <table class="tbl"><thead><tr><th>Дата</th><th>Възложител</th><th>Предмет</th><th>Оферти</th><th class="num">Стойност</th></tr></thead>
     {% for c in won %}<tr class="{{ 'warn' if c.bids == 1 }}"><td class="mono">{{ c.date }}</td><td>{{ m.ent(c.buyer_id, c.buyer_name) }}</td>
-      <td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(110) }}</a></td><td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>{% endfor %}
+      <td>{{ m.contract(c) }}</td><td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>{% endfor %}
   </table>{% endif %}
   {% if suppliers %}<h2>Доставчици (като възложител) · {{ bought_total | money }} €</h2>
   <table class="tbl"><thead><tr><th>Доставчик</th><th class="num">Поръчки</th><th class="num">С една оферта</th><th class="num">€</th><th class="num">Дял</th></tr></thead>
@@ -114,7 +114,7 @@
   {% if bought %}<h2>Възложени поръчки (като възложител)</h2>
   <table class="tbl"><thead><tr><th>Дата</th><th>Изпълнител</th><th>Предмет</th><th>Оферти</th><th class="num">Стойност</th></tr></thead>
     {% for c in bought %}<tr class="{{ 'warn' if c.bids == 1 }}"><td class="mono">{{ c.date }}</td><td>{{ m.ent(c.winner_id, c.winner_name) }}</td>
-      <td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(110) }}</a></td><td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>{% endfor %}
+      <td>{{ m.contract(c) }}</td><td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>{% endfor %}
   </table>{% endif %}
 </section>
 {% endif %}

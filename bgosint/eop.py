@@ -16,6 +16,9 @@ from .ted import BGN_PER_EUR, ROLE
 ORG_LIST = ("https://data.egov.bg/data?q=%D0%B4%D0%BE%D0%B3%D0%BE%D0%B2%D0%BE%D1%80%D0%B8&org%5B0%5D=502&page={}")
 DATASET = "https://data.egov.bg/data/view/{}"
 DOWNLOAD = "https://data.egov.bg/resource/download/{}/csv"
+# ЦАИС отваря поръчка само по вътрешния си номер (app.eop.bg/today/507883), а отворените данни дават само УНП:
+# за тях линк няма, УНП се показва за търсене. РОП дава номера на преписката в регистъра на АОП.
+AOP_CASE = "https://www.aop.bg/case2.php?mode=show_case&case_id={}"
 TITLE = re.compile(r"Договори и изменения на договори\s*-\s*(\d{4})\s*\(информация от ([^)]+)\)")
 
 
@@ -123,12 +126,13 @@ def import_csv(conn, path, source):
                 continue
             bids = field(row, "Брой оферти")
             unique = field(row, "Уникален номер на поръчката", "УНП")
+            case = field(row, "ID на поръчката")  # само в РОП: номер на преписката в регистъра на АОП
             # един документ може да съдържа договори по няколко обособени позиции: ключът е файл + ред
             c = dict(id=f"eop:{Path(path).stem}:{i}", notice=unique, buyer_id=buyer, buyer_name=field(row, "Възложител"),
                      winner_id=winner, winner_name=wname, value=value, currency="EUR", date=d,
                      procedure=field(row, "Обект на поръчката", "Обект"), bids=int(bids) if bids.isdigit() else None,
                      cpv=None, title=field(row, "Предмет на договора", "Предмет на поръчката"),
-                     url=f"https://app.eop.bg/today/{unique}" if unique else None)
+                     url=AOP_CASE.format(case) if case.isdigit() else None)
             conn.execute("INSERT OR REPLACE INTO contracts VALUES(:id, :notice, :buyer_id, :buyer_name, :winner_id, "
                          ":winner_name, :value, :currency, :date, :procedure, :bids, :cpv, :title, :url)", c)
             src = f"{source} {unique}"

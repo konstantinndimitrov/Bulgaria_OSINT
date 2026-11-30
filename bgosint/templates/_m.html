@@ -80,3 +80,8 @@
   {% if more %}<a href="{{ url.include_query_params(page=page + 1) }}">напред →</a>{% endif %}
 </p>{% endif %}
 {%- endmacro %}
+
+{% macro contract(c, n=110) -%}
+{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(n) }}</a>{% else %}{{ c.title | truncate(n) }}{% endif %}
+{%- if c.notice and not c.url %}{% if c.id.startswith('isun:') %} <span class="muted mono small" title="Договор по европейски проект (ИСУН)">проект {{ c.notice }}</span>{% else %} <span class="muted mono small" title="ЦАИС не дава пряк линк по този номер: потърсете го в app.eop.bg">УНП {{ c.notice }}</span>{% endif %}{% endif %}
+{%- endmacro %}
