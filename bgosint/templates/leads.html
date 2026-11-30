@@ -4,8 +4,9 @@
 <h1>Следи</h1>
 <p class="muted">Кандидат-истории, сглобени от червените флагове. Всяка е хипотеза за проверка, не факт: ≈ съвпаденията по име стават задължителни твърдения в казуса.</p>
 <p class="chips">
-  <a class="chip {{ 'sel' if not story }}" href="/leads">всички</a>
-  {% for s in STORIES %}<a class="chip {{ 'sel' if story == s[0] }}" href="/leads?story={{ s[0] }}">{{ s[1] }}</a>{% endfor %}
+  <a class="chip {{ 'sel' if not story }}" href="/leads{{ '?dismissed=1' if dismissed }}">всички</a>
+  {% for s in STORIES %}<a class="chip {{ 'sel' if story == s[0] }}" href="/leads?story={{ s[0] }}{{ '&dismissed=1' if dismissed }}">{{ s[1] }}</a>{% endfor %}
+  <a class="chip {{ 'sel' if dismissed }}" href="/leads?{{ 'story=' ~ story if story }}{{ '' if dismissed else ('&' if story) ~ 'dismissed=1' }}">{{ '✓ ' if dismissed }}покажи отхвърлените</a>
 </p>
-<div class="leads">{% for l in leads %}{{ m.lead_card(l) }}{% else %}<p class="muted">Няма следи. Те се сглобяват от флаговете и търсят обществени пари и политически връзки: нужни са импортирани поръчки (TED/ЦАИС), еврофондове, дарения и ПЕП, след което флаговете се преизчисляват.</p>{% endfor %}</div>
+<div class="leads">{% for l in leads %}{{ m.lead_card(l) }}{% else %}{% if dismissed %}<p class="muted">Няма отхвърлени следи.</p>{% else %}<p class="muted">Няма следи. Те се сглобяват от флаговете и търсят обществени пари и политически връзки: нужни са импортирани поръчки (TED/ЦАИС), еврофондове, дарения и ПЕП, след което флаговете се преизчисляват.</p>{% endif %}{% endfor %}</div>
 {% endblock %}
