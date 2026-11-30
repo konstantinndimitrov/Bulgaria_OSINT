@@ -13,7 +13,7 @@
   isun [--no-download]               изпълнители и подизпълнители по еврофондовете (ИСУН 2020)
   subsidies [--no-download]          земеделски субсидии (ДФ „Земеделие“)
   cik [--no-download]                кандидати на местните избори 2023 (ЦИК)
-  parliament [--no-download]         депутати: мандати, комисии, законопроекти (parliament.bg)
+  parliament [--no-download]         депутати: мандати, комисии, законопроекти (parliament.bg); министри (Wikidata)
   declarations [--years 2025,2024]   декларации пред КПК: декларирани дялове и акции, потвърждение на самоличност
   media                              медии (регистър на СЕМ)
   geo [--no-download]                координати на населените места за картата (GeoNames)
@@ -26,7 +26,7 @@ import getpass
 import os
 
 from . import (alerts, analysis, cik, db, declarations, donations, eop, eufunds, geo, icij, ingest_tr, isun, media,
-               opensanctions, parliament, subsidies, ted, tr_download, users)
+               ministers, opensanctions, parliament, subsidies, ted, tr_download, users)
 
 SOURCES = ["update", "daily", "tr-download", "tr-import", "ted", "eop", "opensanctions", "icij", "donations", "eufunds",
            "isun", "subsidies", "cik", "parliament", "declarations", "media", "geo", "analyze", "alerts", "adduser"]
@@ -97,7 +97,9 @@ def main(argv=None):
     if (full and c != "daily") or c == "parliament":
         if not a.no_download:
             parliament.download(d("parliament"))
+            ministers.download(d("parliament"))
         parliament.run(conn, d("parliament"))
+        ministers.run(conn, d("parliament"))
     if full or c == "declarations":
         declarations.run(conn, d("kpk"), a.years.split(",") if a.years else None)
     if full or c == "media":
