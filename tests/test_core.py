@@ -455,3 +455,16 @@ def test_ocr_scanned_pdf(conn, monkeypatch):
     from bgosint.app import app
     r = TestClient(app).post("/docs", files={"file": ("scan.pdf", buf.getvalue(), "application/pdf")})
     assert "АЛФА ТЕСТ" in r.text and "ИВАН ТЕСТОВ" in r.text and "OCR" in r.text
+
+
+def test_backup_keeps_last_three(conn, tmp_path):
+    folder = tmp_path / "backup"
+    folder.mkdir()
+    for i in range(3):
+        (folder / f"bgosint-2020010{i + 1}-000000.db").write_bytes(b"")
+    conn.commit()
+    dest = db.backup(conn.execute("PRAGMA database_list").fetchone()["file"], str(folder))
+    assert sorted(f.name for f in folder.iterdir())[0] == "bgosint-20200102-000000.db"
+    assert len(list(folder.iterdir())) == 3
+    import sqlite3
+    assert sqlite3.connect(dest).execute("SELECT count(*) FROM entities").fetchone()[0] > 0

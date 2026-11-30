@@ -1,6 +1,8 @@
 """SQLite база: обекти, връзки с период и източник, поръчки, етикети, флагове, обръчи, наблюдение, казуси."""
+import os
 import re
 import sqlite3
+import time
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities(
@@ -140,6 +142,21 @@ def connect(path):
         if col not in cols:
             conn.execute(f"ALTER TABLE cases ADD COLUMN {col} {decl}")
     return conn
+
+
+def backup(path, folder, keep=3):
+    """Копие на базата през SQLite backup API (при WAL простото копиране на файла не е безопасно); пази последните keep."""
+    os.makedirs(folder, exist_ok=True)
+    dest = os.path.join(folder, f"bgosint-{time.strftime('%Y%m%d-%H%M%S')}.db")
+    src, dst = sqlite3.connect(path), sqlite3.connect(dest)
+    with src, dst:
+        src.backup(dst)
+    src.close()
+    dst.close()
+    old = sorted(f for f in os.listdir(folder) if f.startswith("bgosint-") and f.endswith(".db"))
+    for f in old[:-keep]:
+        os.remove(os.path.join(folder, f))
+    return dest
 
 
 def set_meta(conn, key, value):

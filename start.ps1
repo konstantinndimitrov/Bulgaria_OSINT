@@ -9,7 +9,10 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue) -and -not (Test-Path
 if (-not (Test-Path .venv)) { python -m venv .venv }
 & .\.venv\Scripts\python.exe -m pip install -q -r requirements.txt
 
-if (-not (Test-Path bgosint.db)) {
+# Базата и данните могат да са на друг диск: $env:BGOSINT_DB / $env:BGOSINT_DATA (вижте README).
+if ($env:BGOSINT_DB) {
+  if (-not (Test-Path $env:BGOSINT_DB)) { Write-Host "Липсва базата $env:BGOSINT_DB (BGOSINT_DB)." -ForegroundColor Red; exit 1 }
+} elseif (-not (Test-Path bgosint.db)) {
   Write-Host "Свалям базата с данни от GitHub (последния release)..."
   gh release download --pattern "bgosint-db.zip" --dir . --clobber   # частно repo: нужен е вход с `gh auth login`
   Expand-Archive bgosint-db.zip -DestinationPath . -Force
