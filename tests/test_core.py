@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import zipfile
 
 from bgosint import (analysis, casework, cik, db, declarations, donations, eop, eufunds, geo, graph, ingest_tr, isun, media,
-                     nlp, ocr, opensanctions, leads, parliament, subsidies, ted, users)
+                     nlp, ocr, opensanctions, leads, ministers, parliament, subsidies, ted, users)
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -311,6 +311,19 @@ def test_parliament(conn):
     assert "европейските фондове" in detail and "туризма" not in detail
     assert parliament.store(conn, [MP_PROFILE]) == 1  # повторен внос не дублира
     assert conn.execute("SELECT count(*) FROM events WHERE entity_id='ns:9001'").fetchone()[0] == 1
+
+
+def test_ministers(conn):
+    b = lambda **kw: {k: {"value": v} for k, v in kw.items()}  # реална структура на SPARQL JSON отговора
+    rows = [b(p="http://www.wikidata.org/entity/Q1", pLabel="Георги Новов", full="Георги Новов Новов",
+              posLabel="министър на туризма", cabLabel="Правителство на Тест", start="2023-06-06T00:00:00Z"),
+            b(p="http://www.wikidata.org/entity/Q1", pLabel="Георги Новов", full="Бате Жоро (прякор)",
+              posLabel="министър на туризма", cabLabel="Правителство на Тест", start="2023-06-06T00:00:00Z")]
+    assert ministers.store(conn, rows) == (1, 1)
+    assert conn.execute("SELECT dst FROM links WHERE src='wd:Q1' AND role LIKE '≈%'").fetchone()[0] == "p:hashC"
+    pos = conn.execute("SELECT post, start, end FROM positions WHERE entity_id='wd:Q1'").fetchall()
+    assert [tuple(r) for r in pos] == [("министър на туризма, Правителство на Тест", "2023-06-06", None)]
+    assert conn.execute("SELECT 1 FROM tags WHERE entity_id='wd:Q1' AND tag='ПЕП'").fetchone()
 
 
 def test_web(conn, tmp_path, monkeypatch):
