@@ -19,6 +19,7 @@
   geo [--no-download]                координати на населените места за картата (GeoNames)
   analyze                            червени флагове, обръчи, роднини, посредници
   alerts                             изпраща известия за наблюдаваните обекти (data/alerts.json)
+  backup [папка]                     копие на базата (по подразбиране <data>/backup), пази последните 3
   adduser ИМЕ                        добавя потребител; след първия приложението изисква вход
 """
 import argparse
@@ -29,7 +30,7 @@ from . import (alerts, analysis, cik, db, declarations, donations, eop, eufunds,
                opensanctions, parliament, subsidies, ted, tr_download, users)
 
 SOURCES = ["update", "daily", "tr-download", "tr-import", "ted", "eop", "opensanctions", "icij", "donations", "eufunds",
-           "isun", "subsidies", "cik", "parliament", "declarations", "media", "geo", "analyze", "alerts", "adduser"]
+           "isun", "subsidies", "cik", "parliament", "declarations", "media", "geo", "analyze", "alerts", "backup", "adduser"]
 
 
 def main(argv=None):
@@ -44,10 +45,13 @@ def main(argv=None):
     p.add_argument("--no-download", action="store_true")
     p.add_argument("--years", help="години на декларациите пред КПК, напр. 2025,2024")
     a = p.parse_args(argv)
-    conn = db.connect(a.db)
     c = a.command
     d = lambda *x: os.path.join(a.data, *x)  # noqa: E731
     full = c == "update"
+    if c == "backup":
+        print(db.backup(a.db, a.path or d("backup")))
+        return
+    conn = db.connect(a.db)
     if c == "adduser":
         if not a.path:
             raise SystemExit("Употреба: python -m bgosint adduser ИМЕ")

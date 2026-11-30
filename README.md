@@ -50,6 +50,17 @@ OCR изисква Tesseract: `winget install UB-Mannheim.TesseractOCR`. Бъл�
 GitHub release (`bgosint-db.zip`) и отваря http://127.0.0.1:8000. Нужни са Python и вход в GitHub CLI (`gh auth login`),
 защото repo-то е частно.
 
+Ако базата и данните са на друг диск, задайте ги веднъж (за текущия потребител) и отворете нов прозорец:
+
+```powershell
+setx BGOSINT_DB "D:\osint\bgosint.db"
+setx BGOSINT_DATA "E:\bulgaria_osint_data"
+```
+
+Тогава `start.cmd` и нощното обновяване (`scripts\daily_update.ps1`) работят с тях и не свалят базата от GitHub.
+След успешно нощно обновяване се прави копие на базата в `%BGOSINT_DATA%\backup` (пазят се последните 3);
+ръчно: `.venv\Scripts\python -m bgosint backup [папка]`.
+
 ## Ръчен старт и пълно обновяване
 
 ```powershell
