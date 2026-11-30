@@ -76,7 +76,7 @@ def run(conn, add):
     # 3) концентрация при възложител и повтарящи се двойки с една оферта
     totals = {r[0]: (r[1], r[2] or 0) for r in conn.execute(
         "SELECT buyer_id, count(*), sum(value) FROM contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id")}
-    for r in conn.execute("""SELECT buyer_id, buyer_name, winner_id, count(*) n, sum(value) v, sum(bids = 1) single
+    for r in conn.execute("""SELECT buyer_id, buyer_name, winner_id, count(*) n, sum(value) v, coalesce(sum(bids = 1), 0) single
                              FROM contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id, winner_id""").fetchall():
         n_all, v_all = totals.get(r["buyer_id"], (0, 0))
         if n_all >= MIN_BUYER_CONTRACTS and v_all >= MIN_BUYER_VALUE and (r["v"] or 0) / v_all >= CONCENTRATION:

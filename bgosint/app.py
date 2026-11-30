@@ -28,6 +28,20 @@ def conn():
     return closing(db.connect(os.environ.get("BGOSINT_DB", "bgosint.db")))
 
 
+@app.on_event("startup")
+def warm_up():
+    """Голяма база (GB): първото произволно четене от диска е бавно. Файлът се прочита последователно веднъж
+    на заден фон при старт (секунди на SSD), за да е в кеша на ОС, преди някой да отвори страница."""
+    def read():
+        try:
+            with open(os.environ.get("BGOSINT_DB", "bgosint.db"), "rb") as f:
+                while f.read(1 << 24):
+                    pass
+        except OSError:
+            pass
+    __import__("threading").Thread(target=read, daemon=True).start()
+
+
 @app.middleware("http")
 async def auth_and_audit(request: Request, call_next):
     """Вход само ако има добавени потребители; всяко действие (POST) се записва в дневника."""
@@ -85,6 +99,7 @@ def back(request, fallback="/"):
 
 # ---------- табло и търсене ----------
 
+
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
     with conn() as c:
@@ -111,7 +126,7 @@ def dashboard(request: Request):
                         ORDER BY ev.date DESC, ev.rowid DESC LIMIT 25"""),
             rings=q("SELECT * FROM ring_info ORDER BY ring_id LIMIT 8"),
             single=q("SELECT * FROM contracts WHERE bids = 1 ORDER BY value DESC LIMIT 10"),
-            alerts=q("""SELECT count(*) n FROM events ev JOIN watch w ON w.entity_id = ev.entity_id
+            alerts=q("""SELECT count(*) n FROM watch w CROSS JOIN events ev ON ev.entity_id = w.entity_id
                         WHERE ev.date > substr(coalesce(w.seen, ''), 1, 10)""")[0]["n"])
     return render(request, "dashboard.html", **ctx)
 
@@ -185,7 +200,7 @@ def entity(request: Request, eid: str):
             decisions=match.decisions(c),
             ring=c.execute("SELECT ri.* FROM rings r JOIN ring_info ri USING(ring_id) WHERE r.entity_id=?", (eid,)).fetchone(),
             broker=c.execute("SELECT * FROM brokers WHERE entity_id=? ORDER BY score DESC LIMIT 1", (eid,)).fetchone(),
-            suppliers=c.execute("""SELECT winner_id, winner_name, count(*) n, sum(value) v, sum(bids = 1) single
+            suppliers=c.execute("""SELECT winner_id, winner_name, count(*) n, sum(value) v, coalesce(sum(bids = 1), 0) single
                                    FROM contracts WHERE buyer_id=? GROUP BY winner_id ORDER BY v DESC LIMIT 15""",
                                 (eid,)).fetchall(),
             bids=c.execute("""SELECT t.notice, t.won, c.date, c.buyer_name, c.title, c.url, c.winner_name,
@@ -195,7 +210,10 @@ def entity(request: Request, eid: str):
             watched=bool(c.execute("SELECT 1 FROM watch WHERE entity_id=?", (eid,)).fetchone()),
             cases=c.execute("SELECT * FROM cases ORDER BY id DESC").fetchall(),
             in_cases=c.execute("SELECT c.* FROM case_items i JOIN cases c ON c.id=i.case_id WHERE i.entity_id=?", (eid,)).fetchall(),
-            years=c.execute("SELECT min(substr(since,1,4)) FROM links WHERE since != ''").fetchone()[0] or "2021",
+            # плъзгачът започва от най-ранната връзка на самия обект (по индекс, не по всички връзки)
+            years=c.execute("""SELECT min(y) FROM (SELECT min(substr(since,1,4)) y FROM links WHERE src=? AND since != ''
+                               UNION ALL SELECT min(substr(since,1,4)) FROM links WHERE dst=? AND since != '')""",
+                            (eid, eid)).fetchone()[0] or "2021",
             refreshed=request.query_params.get("refreshed"))
         ctx["positions"] = c.execute("""SELECT p.*, e.name FROM positions p JOIN entities e ON e.id = p.entity_id
                                         WHERE p.entity_id = ? OR p.entity_id IN (SELECT src FROM links WHERE dst = ?
@@ -352,7 +370,7 @@ def matches_page(request: Request, status: str = "", q: str = "", max_conf: int 
 
 @app.get("/buyers", response_class=HTMLResponse)
 def buyers_page(request: Request, q: str = ""):
-    sql = """SELECT buyer_id, buyer_name, count(*) n, sum(value) v, avg(bids = 1) single_rate,
+    sql = """SELECT buyer_id, buyer_name, count(*) n, sum(value) v, coalesce(avg(bids = 1), 0) single_rate,
                count(DISTINCT winner_id) suppliers,
                (SELECT max(s) FROM (SELECT sum(value) s FROM contracts c2 WHERE c2.buyer_id = c.buyer_id GROUP BY winner_id)) top
              FROM contracts c WHERE buyer_id IS NOT NULL"""
@@ -596,8 +614,8 @@ def watch_page(request: Request):
         items = c.execute("""SELECT w.*, e.name, e.kind, (SELECT count(*) FROM events ev WHERE ev.entity_id = w.entity_id
                                AND ev.date > substr(coalesce(w.seen,''),1,10)) new FROM watch w JOIN entities e ON e.id = w.entity_id
                              ORDER BY new DESC, e.name""").fetchall()
-        events = c.execute("""SELECT ev.*, e.name, ev.date > substr(coalesce(w.seen,''),1,10) is_new FROM events ev
-                              JOIN watch w ON w.entity_id = ev.entity_id JOIN entities e ON e.id = ev.entity_id
+        events = c.execute("""SELECT ev.*, e.name, ev.date > substr(coalesce(w.seen,''),1,10) is_new FROM watch w
+                              CROSS JOIN events ev ON ev.entity_id = w.entity_id JOIN entities e ON e.id = ev.entity_id
                               ORDER BY ev.date DESC LIMIT 300""").fetchall()
         c.execute("UPDATE watch SET seen=?", (now(),))
         c.commit()

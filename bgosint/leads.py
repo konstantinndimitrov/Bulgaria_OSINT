@@ -127,9 +127,10 @@ def _flags_by_entity(conn, codes, eid=None):
 def generate(conn, story="", limit=30, scan=400, distinct=False):
     """Най-силните следи. Обектите се подреждат по тегло на флаговете; парите се смятат само за първите `scan`.
     distinct: по една (най-силната) следа на обект, за таблото."""
-    leads = []
+    # първо само парите и подреждането (евтино); пълната следа с доказателства – само за показаните
+    light = []
     gone = {r[0] for r in conn.execute("SELECT lead_key FROM lead_dismissals")}
-    for key, _, codes, _, _ in STORIES:
+    for key, _, codes, need_money, _ in STORIES:
         if story and key != story:
             continue
         cands = sorted(_flags_by_entity(conn, codes).items(), key=lambda kv: -sum(w for _, _, w in kv[1]))[:scan]
@@ -137,17 +138,20 @@ def generate(conn, story="", limit=30, scan=400, distinct=False):
         for eid, flags in cands:
             if f"{key}:{eid}" in gone:
                 continue
-            lead = build(conn, key, eid, flags)
-            if lead:
-                leads.append(lead)
-                found += 1
-                if found >= limit:
-                    break
-    leads.sort(key=lambda l: (l["case_id"] is not None, -l["score"], -l["amount"]))
+            amount = public_money(conn, eid)[0]
+            if need_money and not amount:
+                continue
+            case = conn.execute("SELECT 1 FROM cases WHERE lead_key=?", (f"{key}:{eid}",)).fetchone()
+            light.append((case is not None, -sum(w for _, _, w in flags), -amount, key, eid, flags))
+            found += 1
+            if found >= limit:
+                break
+    light.sort(key=lambda x: x[:3])
     if distinct:
         seen = set()
-        leads = [l for l in leads if not (l["entity_id"] in seen or seen.add(l["entity_id"]))]
-    return leads[:limit]
+        light = [x for x in light if not (x[4] in seen or seen.add(x[4]))]
+    leads = [build(conn, key, eid, flags) for *_, key, eid, flags in light[:limit]]
+    return [l for l in leads if l]
 
 
 def get(conn, lead_key):
