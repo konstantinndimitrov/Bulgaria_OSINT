@@ -1,12 +1,15 @@
 """Уеб интерфейс. Старт: uvicorn bgosint.app:app"""
+import contextvars
 import os
 import re
+import time
 from contextlib import closing
 from datetime import date as Date, datetime
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +19,7 @@ from .analysis import FLAG_NAMES
 
 HERE = Path(__file__).parent
 app = FastAPI(title="bulgaria_osint")
+app.add_middleware(GZipMiddleware, minimum_size=1000)  # HTML и JSON се свиват 5–10 пъти
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
 tpl.env.globals.update(FLAG_NAMES=FLAG_NAMES, GROUPS=graph.GROUPS, group=graph.group, STATUSES=casework.STATUSES,
@@ -42,22 +46,79 @@ def warm_up():
     __import__("threading").Thread(target=read, daemon=True).start()
 
 
+# Публичен режим (BGOSINT_PUBLIC=1): без вход само тези страници, и без флагове, рискови оценки и ≈ съвпадения –
+# те са хипотези за проверка, не факти, и не се публикуват за конкретни хора.
+PUBLIC_PATHS = ("/search", "/e/", "/contracts", "/buyers", "/eufunds", "/sources", "/static/",
+                "/api/search", "/api/graph/", "/api/entity/")
+HIDDEN_GROUPS = {"match", "family"}
+ANON = contextvars.ContextVar("anon", default=False)
+tpl.env.globals["anon"] = ANON.get
+# shortcut: броячът е в паметта на процеса (нулира се при рестарт), стига за един сървър
+FAILED = {}
+MAX_FAILED, FAILED_WINDOW = 10, 15 * 60
+
+
+def locked(ip):
+    t = time.time()
+    FAILED[ip] = [x for x in FAILED.get(ip, []) if t - x < FAILED_WINDOW]
+    return len(FAILED[ip]) >= MAX_FAILED
+
+
+# Тежките сметки (табло, следи) се менят само при нощния анализ или при действие на журналист:
+# пазят се 10 минути и се изтриват при всяко записване (POST).
+CACHE, CACHE_TTL = {}, 10 * 60
+
+
+def cached(key, fn):
+    hit = CACHE.get(key)
+    if hit and time.time() - hit[0] < CACHE_TTL:
+        return hit[1]
+    value = fn()
+    CACHE[key] = (time.time(), value)
+    return value
+
+
+def login_required():
+    return Response("Нужен е вход", status_code=401, headers={"WWW-Authenticate": 'Basic realm="bulgaria_osint"'})
+
+
 @app.middleware("http")
 async def auth_and_audit(request: Request, call_next):
-    """Вход само ако има добавени потребители; всяко действие (POST) се записва в дневника."""
+    """Вход, ако има добавени потребители (или в публичен режим извън публичните страници);
+    най-много 10 грешни опита за 15 минути от един адрес; всяко действие (POST) се записва в дневника."""
+    public = os.environ.get("BGOSINT_PUBLIC") == "1"
+    path, user, anon = request.url.path, "", False
     with conn() as c:
-        if users.enabled(c) and not request.url.path.startswith("/static"):
-            user = users.check(c, request.headers.get("authorization"))
+        if (public or users.enabled(c)) and not path.startswith("/static/"):
+            header = request.headers.get("authorization")
+            ip = request.client.host if request.client else ""
+            if header:
+                if locked(ip):
+                    return Response("Твърде много грешни опити за вход. Опитайте след 15 минути.", status_code=429)
+                user = users.check(c, header)
+                if not user:
+                    FAILED[ip].append(time.time())
             if not user:
-                return Response("Нужен е вход", status_code=401, headers={"WWW-Authenticate": 'Basic realm="bulgaria_osint"'})
-        else:
-            user = ""
+                if public and request.method == "GET" and path.startswith(PUBLIC_PATHS):
+                    anon = True
+                elif public and path == "/":
+                    return RedirectResponse("/search", status_code=303)
+                else:
+                    return login_required()
     request.state.user = user
+    request.state.anon = anon
+    ANON.set(anon)
     response = await call_next(request)
     if request.method == "POST" and response.status_code < 400:
+        CACHE.clear()
         with conn() as c:
             users.audit(c, user, "POST", request.url.path)
     return response
+
+
+@app.get("/login")
+def login():
+    return RedirectResponse("/", status_code=303)  # до тук се стига само след успешен вход
 
 
 def now():
@@ -103,39 +164,44 @@ def back(request, fallback="/"):
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
     with conn() as c:
-        q = lambda sql, *a: c.execute(sql, a).fetchall()  # noqa: E731
-        stats = c.execute("""SELECT
-            (SELECT count(*) FROM entities WHERE kind='company') companies,
-            (SELECT count(*) FROM entities WHERE kind='person') persons,
-            (SELECT count(*) FROM entities WHERE kind='offshore') offshore,
-            (SELECT count(*) FROM links) links,
-            (SELECT count(*) FROM contracts) contracts,
-            (SELECT coalesce(sum(value), 0) FROM contracts) contracts_value,
-            (SELECT count(DISTINCT entity_id) FROM tags WHERE tag='ПЕП') peps,
-            (SELECT count(*) FROM donations) donations,
-            (SELECT coalesce(sum(amount + value), 0) FROM donations) donations_value,
-            (SELECT count(*) FROM eu_projects) eu,
-            (SELECT coalesce(sum(eu_budget), 0) FROM eu_projects) eu_value,
-            (SELECT count(DISTINCT entity_id) FROM flags) flagged,
-            (SELECT count(*) FROM ring_info) rings""").fetchone()
-        ctx = dict(
-            stats=stats, meta=db.get_meta(c), leads=leads.generate(c, limit=6, distinct=True),
-            risky=q("""SELECT e.id, e.name, e.kind, sum(f.weight) score, group_concat(DISTINCT f.code) codes
-                       FROM flags f JOIN entities e ON e.id = f.entity_id GROUP BY e.id ORDER BY score DESC LIMIT 15"""),
-            events=q("""SELECT ev.*, e.name FROM events ev JOIN entities e ON e.id = ev.entity_id
-                        ORDER BY ev.date DESC, ev.rowid DESC LIMIT 25"""),
-            rings=q("SELECT * FROM ring_info ORDER BY ring_id LIMIT 8"),
-            single=q("SELECT * FROM contracts WHERE bids = 1 ORDER BY value DESC LIMIT 10"),
-            alerts=q("""SELECT count(*) n FROM watch w CROSS JOIN events ev ON ev.entity_id = w.entity_id
-                        WHERE ev.date > substr(coalesce(w.seen, ''), 1, 10)""")[0]["n"])
+        ctx = dict(cached("dashboard", lambda: dashboard_data(c)))
+        ctx["alerts"] = c.execute("""SELECT count(*) n FROM watch w CROSS JOIN events ev ON ev.entity_id = w.entity_id
+                                     WHERE ev.date > substr(coalesce(w.seen, ''), 1, 10)""").fetchone()["n"]
     return render(request, "dashboard.html", **ctx)
+
+
+def dashboard_data(c):
+    q = lambda sql, *a: c.execute(sql, a).fetchall()  # noqa: E731
+    stats = c.execute("""SELECT
+        (SELECT count(*) FROM entities WHERE kind='company') companies,
+        (SELECT count(*) FROM entities WHERE kind='person') persons,
+        (SELECT count(*) FROM entities WHERE kind='offshore') offshore,
+        (SELECT count(*) FROM links) links,
+        (SELECT count(*) FROM contracts) contracts,
+        (SELECT coalesce(sum(value), 0) FROM contracts) contracts_value,
+        (SELECT count(DISTINCT entity_id) FROM tags WHERE tag='ПЕП') peps,
+        (SELECT count(*) FROM donations) donations,
+        (SELECT coalesce(sum(amount + value), 0) FROM donations) donations_value,
+        (SELECT count(*) FROM eu_projects) eu,
+        (SELECT coalesce(sum(eu_budget), 0) FROM eu_projects) eu_value,
+        (SELECT count(DISTINCT entity_id) FROM flags) flagged,
+        (SELECT count(*) FROM ring_info) rings""").fetchone()
+    ctx = dict(
+        stats=stats, meta=db.get_meta(c), leads=leads.generate(c, limit=6, distinct=True),
+        risky=q("""SELECT e.id, e.name, e.kind, sum(f.weight) score, group_concat(DISTINCT f.code) codes
+                   FROM flags f JOIN entities e ON e.id = f.entity_id GROUP BY e.id ORDER BY score DESC LIMIT 15"""),
+        events=q("""SELECT ev.*, e.name FROM events ev JOIN entities e ON e.id = ev.entity_id
+                    ORDER BY ev.date DESC, ev.rowid DESC LIMIT 25"""),
+        rings=q("SELECT * FROM ring_info ORDER BY ring_id LIMIT 8"),
+        single=q("SELECT * FROM contracts WHERE bids = 1 ORDER BY value DESC LIMIT 10"))
+    return ctx
 
 
 @app.get("/leads", response_class=HTMLResponse)
 def leads_page(request: Request, story: str = "", dismissed: int = 0):
     story = story if story in leads.BY_KEY else ""
     with conn() as c:
-        items = leads.dismissed(c, story) if dismissed else leads.generate(c, story, limit=60)
+        items = leads.dismissed(c, story) if dismissed else cached(("leads", story), lambda: leads.generate(c, story, limit=60))
     return render(request, "leads.html", leads=items, story=story, dismissed=dismissed)
 
 
@@ -220,6 +286,11 @@ def entity(request: Request, eid: str):
                                         AND role LIKE '≈%' AND confidence >= 60) ORDER BY p.start""", (eid, eid)).fetchall()
         neighbours = {r["src"] for r in rows} | {r["dst"] for r in rows} | {eid}
         ctx["life"] = report.build(c, [eid] + sorted(neighbours - {eid}), rows)["facts"] if e["kind"] == "company" else []
+    if request.state.anon:
+        ctx.update(flags=[], ring=None, broker=None, cases=[], in_cases=[],
+                   rows=[r for r in ctx["rows"] if not r["role"].startswith("≈")],
+                   positions=[p for p in ctx["positions"] if p["entity_id"] == eid],
+                   donated=[d for d in ctx["donated"] if eid in (d["donor_id"], d["party_id"])])
     ctx["won_total"] = sum(c["value"] or 0 for c in ctx["won"])
     ctx["eu_total"] = sum(p["eu_budget"] or 0 for p in ctx["eu"])
     ctx["bought_total"] = sum(s["v"] or 0 for s in ctx["suppliers"])
@@ -509,6 +580,7 @@ def ring_page(request: Request, rid: int):
 @app.get("/contracts", response_class=HTMLResponse)
 def contracts_page(request: Request, q: str = "", single: bool = False, flagged: bool = False,
                    min_value: float = 0, page: int = Query(1, ge=1)):
+    flagged = flagged and not request.state.anon
     sql, args = "SELECT c.*, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=c.winner_id) score FROM contracts c WHERE 1", []
     if q:
         sql += " AND (c.buyer_name LIKE ? OR c.winner_name LIKE ? OR c.title LIKE ? OR c.winner_id = ?)"
@@ -552,6 +624,7 @@ def donations_page(request: Request, q: str = "", election: int = 0, linked: boo
 
 @app.get("/eufunds", response_class=HTMLResponse)
 def eufunds_page(request: Request, q: str = "", flagged: bool = False, period: str = "", page: int = Query(1, ge=1)):
+    flagged = flagged and not request.state.anon
     sql = """SELECT p.*, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=p.beneficiary_id) score
              FROM eu_projects p WHERE 1"""
     args = []
@@ -866,24 +939,35 @@ def sources_page(request: Request):
 # ---------- API ----------
 
 @app.get("/api/search")
-def api_search(q: str = ""):
+def api_search(request: Request, q: str = ""):
     with conn() as c:
-        return [{"id": r["id"], "name": r["name"], "kind": r["kind"], "score": r["score"]} for r in db.search(c, q, 15)]
+        return [{"id": r["id"], "name": r["name"], "kind": r["kind"], "score": 0 if request.state.anon else r["score"]}
+                for r in db.search(c, q, 15)]
 
 
 @app.get("/api/graph/{eid:path}")
-def api_graph(eid: str, depth: int = Query(1, ge=1, le=3), date: str = "", groups: str = ""):
+def api_graph(request: Request, eid: str, depth: int = Query(1, ge=1, le=3), date: str = "", groups: str = ""):
+    gs = parse_groups(groups)
+    if request.state.anon:
+        gs = tuple(g for g in gs if g not in HIDDEN_GROUPS) or ("mgmt", "own")
     with conn() as c:
-        ents, edges, truncated = graph.subgraph(c, eid, depth, parse_date(date), parse_groups(groups))
-    return {"elements": graph.to_cy(ents, edges, highlight={eid}), "truncated": truncated}
+        ents, edges, truncated = graph.subgraph(c, eid, depth, parse_date(date), gs)
+    elements = graph.to_cy(ents, edges, highlight={eid})
+    if request.state.anon:
+        for el in elements:
+            el["data"]["score"] = 0
+    return {"elements": elements, "truncated": truncated}
 
 
 @app.get("/api/entity/{eid:path}")
-def api_entity(eid: str):
+def api_entity(request: Request, eid: str):
     with conn() as c:
         e = graph.entities(c, [eid]).get(eid)
         if not e:
             raise HTTPException(404, "Няма такъв обект")
         flags = [dict(r) for r in c.execute("SELECT code, detail, weight FROM flags WHERE entity_id=?", (eid,))]
         n = c.execute("SELECT count(*) FROM links WHERE src=? OR dst=?", (eid, eid)).fetchone()[0]
-    return {**{k: e[k] for k in e.keys()}, "flags": flags, "links": n}
+    out = {**{k: e[k] for k in e.keys()}, "flags": flags, "links": n}
+    if request.state.anon:
+        out.update(flags=[], score=0)
+    return out

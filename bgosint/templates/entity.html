@@ -10,7 +10,7 @@
       {% for f in flags %}<span class="chip f-{{ f.code }}" title="{{ f.detail }}">⚑ {{ FLAG_NAMES.get(f.code, f.code) }}</span>{% endfor %}
     </p>
   </div>
-  <div class="actions">
+  {% if not anon() %}<div class="actions">
     <form method="post" action="/watch/{{ e.id | urlencode }}"><button class="{{ 'on' if watched else 'ghost' }}">{{ '◉ Наблюдава се' if watched else '◎ Наблюдавай' }}</button></form>
     {% if e.id.startswith('c:') %}<form method="post" action="/e/{{ e.id | urlencode }}/refresh"><button class="ghost" title="Зарежда актуалното състояние на тази фирма от портала на Агенцията по вписванията">⟳ Актуално от ТР</button></form>{% endif %}
     <a class="btn ghost" href="/path?a={{ e.id | urlencode }}">⇢ Път от тук</a>
@@ -21,7 +21,7 @@
         <form method="post" action="/cases"><input type="hidden" name="entity_id" value="{{ e.id }}"><input name="title" placeholder="Нов казус…" required aria-label="Заглавие на нов казус"><button>+</button></form>
       </div>
     </details>
-  </div>
+  </div>{% endif %}
 </header>
 
 {% if refreshed == 'none' %}<p class="note">Този ЕИК не е вписан в Търговския регистър. Общини, болници, училища и други държавни организации са само в регистър БУЛСТАТ.</p>
@@ -168,5 +168,8 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
-<script src="/static/graph.js?v=7"></script>
+<script src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
+<script src="/static/graph.js?v=8"></script>
 {% endblock %}

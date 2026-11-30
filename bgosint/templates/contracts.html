@@ -5,7 +5,7 @@
 <form class="card filters" action="/contracts">
   <input name="q" value="{{ q }}" placeholder="Възложител, изпълнител, предмет или ЕИК" aria-label="Филтър">
   <label class="chk"><input type="checkbox" name="single" value="1" {{ 'checked' if single }}> само с една оферта</label>
-  <label class="chk"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged }}> изпълнител с флагове</label>
+  {% if not anon() %}<label class="chk"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged }}> изпълнител с флагове</label>{% endif %}
   <label class="ctl">мин. стойност € <input type="number" name="min_value" value="{{ min_value | int if min_value else '' }}" min="0" step="1000"></label>
   <button>Филтрирай</button>
 </form>

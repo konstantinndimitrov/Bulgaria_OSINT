@@ -71,12 +71,15 @@ CREATE TABLE IF NOT EXISTS company_place(entity_id TEXT PRIMARY KEY, place TEXT)
 CREATE INDEX IF NOT EXISTS company_place_place ON company_place(place);
 CREATE TABLE IF NOT EXISTS brokers(entity_id TEXT, ring_id INTEGER, score REAL, articulation INTEGER);
 CREATE INDEX IF NOT EXISTS brokers_entity ON brokers(entity_id);
+CREATE INDEX IF NOT EXISTS brokers_ring ON brokers(ring_id);
 CREATE TABLE IF NOT EXISTS events(entity_id TEXT, date TEXT, kind TEXT, text TEXT, source TEXT);
 CREATE INDEX IF NOT EXISTS events_entity ON events(entity_id, date);
 CREATE INDEX IF NOT EXISTS events_date ON events(date);  -- „последни промени“ на таблото
 CREATE TABLE IF NOT EXISTS flags(entity_id TEXT, code TEXT, detail TEXT, weight INTEGER);
 CREATE INDEX IF NOT EXISTS flags_entity ON flags(entity_id);
 CREATE TABLE IF NOT EXISTS rings(ring_id INTEGER, entity_id TEXT);
+CREATE INDEX IF NOT EXISTS rings_ring ON rings(ring_id);
+CREATE INDEX IF NOT EXISTS rings_entity ON rings(entity_id);
 CREATE TABLE IF NOT EXISTS ring_info(ring_id INTEGER PRIMARY KEY, label TEXT, companies INTEGER, persons INTEGER,
   score INTEGER, contracts_value REAL);
 CREATE TABLE IF NOT EXISTS watch(entity_id TEXT PRIMARY KEY, added TEXT, seen TEXT);

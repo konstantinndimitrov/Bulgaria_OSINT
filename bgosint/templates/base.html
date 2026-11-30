@@ -14,6 +14,14 @@
   <a class="brand" href="/"><span class="logo">▚</span> bulgaria<b>_osint</b></a>
   <form class="side-search" action="/search"><input name="q" placeholder="Име, фирма, ЕИК…" aria-label="Търсене"></form>
   <nav>
+    {% if anon() %}
+    <a href="/search" class="{{ 'on' if path.startswith('/search') }}"><i>⌕</i>Търсене</a>
+    <a href="/contracts" class="{{ 'on' if path.startswith('/contracts') }}"><i>€</i>Обществени поръчки</a>
+    <a href="/buyers" class="{{ 'on' if path.startswith('/buyers') }}"><i>⌂</i>Възложители</a>
+    <a href="/eufunds" class="{{ 'on' if path.startswith('/eufunds') }}"><i>✦</i>Еврофондове</a>
+    <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
+    <a href="/login"><i>⎆</i>Вход за журналисти</a>
+    {% else %}
     <span class="nav-h">Разследване</span>
     <a href="/" class="{{ 'on' if path == '/' }}"><i>◉</i>Табло</a>
     <a href="/leads" class="{{ 'on' if path.startswith('/leads') }}"><i>✱</i>Следи</a>
@@ -39,6 +47,7 @@
     <span class="nav-h">Система</span>
     <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
     <a href="/audit" class="{{ 'on' if path.startswith('/audit') }}"><i>☰</i>Дневник</a>
+    {% endif %}
   </nav>
   <p class="side-foot">Данни от публични регистри. Всеки факт е с източник и дата. ≈ означава съвпадение по име, не доказана самоличност.</p>
 </aside>

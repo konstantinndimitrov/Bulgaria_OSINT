@@ -30,23 +30,36 @@ function style() {
   ];
 }
 
+const BIG = 300;  // над толкова обекта: бърза подредба и рисуване без надписи по връзките
+const FCOSE = typeof cytoscapeFcose !== "undefined" && (cytoscape.use(cytoscapeFcose), true);
+
 function layout(cy, fit = true) {
   const n = cy.nodes().length, hl = cy.nodes("[?hl]");
-  if (hl.length === 1 && n > 14) {  // един център: концентрични кръгове по разстояние от него
+  if (hl.length === 1 && n > 14 && n <= BIG) {  // един център: концентрични кръгове по разстояние от него
     const d = cy.elements().dijkstra(hl[0]);
     cy.layout({ name: "concentric", fit, padding: 30, minNodeSpacing: 26, avoidOverlap: true, levelWidth: () => 1,
       concentric: (node) => 10 - Math.min(d.distanceTo(node), 9) }).run();
     return;
   }
-  const opts = n <= 14
-    ? { name: "breadthfirst", roots: cy.nodes("[?hl]").length ? "node[?hl]" : undefined, spacingFactor: 1.35, padding: 40, fit }
+  if (n <= 14) {
+    cy.layout({ name: "breadthfirst", roots: hl.length ? "node[?hl]" : undefined, spacingFactor: 1.35, padding: 40, fit }).run();
+    return;
+  }
+  // fcose: спектрална начална подредба, десетки пъти по-бърза от cose при хиляди обекти
+  cy.layout(FCOSE
+    ? { name: "fcose", quality: n > BIG ? "draft" : "default", animate: false, fit, padding: 30, randomize: true,
+        nodeRepulsion: () => 9000, idealEdgeLength: () => 90, nodeSeparation: 60, packComponents: true }
     : { name: "cose", animate: false, fit, padding: 30, nodeRepulsion: () => 9000, idealEdgeLength: () => 90,
-        gravity: 0.3, numIter: 1500, nodeOverlap: 12, randomize: true };
-  cy.layout(opts).run();
+        gravity: 0.3, numIter: n > BIG ? 200 : 1500, nodeOverlap: 12, randomize: true }).run();
 }
 
 function draw(container, elements) {
-  const cy = cytoscape({ container, elements, style: style(), minZoom: 0.05, maxZoom: 2.5, wheelSensitivity: 0.25 });
+  const big = elements.filter((el) => !el.data.source).length > BIG;
+  const st = style();
+  // голям граф: прави връзки без надписи (надписът е при клик) и без прерисуване на връзките при местене
+  if (big) st.push({ selector: "edge", style: { "curve-style": "haystack", label: "", "target-arrow-shape": "none", width: 1 } });
+  const cy = cytoscape({ container, elements, style: st, minZoom: 0.02, maxZoom: 2.5, wheelSensitivity: 0.25,
+    hideEdgesOnViewport: big, textureOnViewport: big, pixelRatio: big ? 1 : "auto" });
   layout(cy);
   if (cy.zoom() > 1.6) { cy.zoom(1.6); cy.center(); }
   const info = $("#node-info");
@@ -107,7 +120,8 @@ async function expand(cy, id) {
   const origin = cy.getElementById(id).position();
   cy.add(fresh.filter((el) => !el.data.source).map((el) => ({ ...el, position: { x: origin.x + Math.random() * 80 - 40, y: origin.y + Math.random() * 80 - 40 } })));
   cy.add(fresh.filter((el) => el.data.source));
-  cy.layout({ name: "cose", animate: false, randomize: false, fit: true, padding: 30, nodeRepulsion: () => 9000, idealEdgeLength: () => 90 }).run();
+  cy.layout(FCOSE ? { name: "fcose", quality: "default", animate: false, randomize: false, fit: true, padding: 30, nodeRepulsion: () => 9000, idealEdgeLength: () => 90 }
+    : { name: "cose", animate: false, randomize: false, fit: true, padding: 30, nodeRepulsion: () => 9000, idealEdgeLength: () => 90 }).run();
 }
 
 // ---------- профил: граф с контроли ----------

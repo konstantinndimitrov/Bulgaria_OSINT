@@ -8,7 +8,7 @@
   <input name="q" value="{{ q }}" placeholder="Бенефициент, проект, програма или ЕИК" aria-label="Филтър">
   <select name="period" aria-label="Период"><option value="">всички периоди</option>
     {% for p in ['2014-2020', '2021-2027'] %}<option {{ 'selected' if period == p }}>{{ p }}</option>{% endfor %}</select>
-  <label class="chk"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged }}> бенефициент с флагове</label>
+  {% if not anon() %}<label class="chk"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged }}> бенефициент с флагове</label>{% endif %}
   <button>Филтрирай</button>
 </form>
 <div class="grid-side">

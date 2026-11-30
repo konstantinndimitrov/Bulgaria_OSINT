@@ -403,6 +403,24 @@ def test_web(conn, tmp_path, monkeypatch):
     users.add(conn, "ana", "достатъчно-дълга-парола")
     assert w.get("/").status_code == 401
     assert w.get("/", auth=("ana", "достатъчно-дълга-парола")).status_code == 200
+    # публичен режим: без вход само публичните страници, без флагове и ≈ съвпадения
+    monkeypatch.setenv("BGOSINT_PUBLIC", "1")
+    assert w.get("/", follow_redirects=False).headers["location"] == "/search"
+    for url in ["/leads", "/flags", "/cases", "/matches", "/api/map"]:
+        assert w.get(url).status_code == 401, url
+    assert w.post("/watch/c:111111111").status_code == 401
+    page = w.get("/e/c:111111111").text
+    assert page.count("⚑") == 0 and "≈ възможно" not in page and "Вход за журналисти" in page
+    assert w.get("/api/entity/c:111111111").json()["flags"] == []
+    g = w.get("/api/graph/p:hashB", params={"groups": "match,own,mgmt"}).json()["elements"]
+    assert all(e["data"].get("group") not in ("match", "family") and not e["data"].get("score") for e in g)
+    for url in ["/search?q=ivan", "/contracts?flagged=1", "/buyers", "/eufunds", "/sources"]:
+        r = w.get(url)
+        assert r.status_code == 200 and "⚑" not in r.text, url
+    assert "Флагове" in w.get("/e/c:111111111", auth=("ana", "достатъчно-дълга-парола")).text
+    for _ in range(10):
+        w.get("/search", auth=("ana", "грешна-парола-123"))
+    assert w.get("/search", auth=("ana", "достатъчно-дълга-парола")).status_code == 429
 
 
 def test_leads(conn):

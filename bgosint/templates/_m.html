@@ -3,7 +3,7 @@
 {%- endmacro %}
 
 {% macro risk(score) -%}
-{% if score %}<span class="risk r{{ 3 if score >= 8 else (2 if score >= 4 else 1) }}" title="Сбор от теглата на червените флагове">⚑ {{ score }}</span>{% endif %}
+{% if score and not anon() %}<span class="risk r{{ 3 if score >= 8 else (2 if score >= 4 else 1) }}" title="Сбор от теглата на червените флагове">⚑ {{ score }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro ent(id, name, k=None, score=0) -%}
@@ -38,7 +38,7 @@
   </label>
   <label class="ctl chk"><input type="checkbox" id="g-all" checked> цялата история</label>
   {% if show_depth %}<label class="ctl">Дълбочина <select id="g-depth"><option selected>1</option><option>2</option><option>3</option></select></label>{% endif %}
-  <span class="ctl groups">{% for k, v in GROUPS.items() %}<label class="chk g-{{ k }}"><input type="checkbox" value="{{ k }}" {{ 'checked' if k != 'debt' }}> {{ v }}</label>{% endfor %}</span>
+  <span class="ctl groups">{% for k, v in GROUPS.items() if not (anon() and k in ("match", "family")) %}<label class="chk g-{{ k }}"><input type="checkbox" value="{{ k }}" {{ 'checked' if k != 'debt' }}> {{ v }}</label>{% endfor %}</span>
   <button type="button" class="ghost" id="g-fit" title="Побери всичко">⤢</button>
   <button type="button" class="ghost" id="g-png" title="Свали като PNG">PNG</button>
 </div>
@@ -47,9 +47,9 @@
 {% macro legend() -%}
 <div class="legend">
   <span><i class="dot company"></i>фирма</span><span><i class="dot person"></i>лице</span><span><i class="dot offshore"></i>офшор / ICIJ</span>
-  <span><i class="dot pep"></i>ПЕП</span><span><i class="dot party"></i>партия</span><span><i class="ring-hint"></i>рисков (⚑)</span>
+  <span><i class="dot pep"></i>ПЕП</span><span><i class="dot party"></i>партия</span>{% if not anon() %}<span><i class="ring-hint"></i>рисков (⚑)</span>{% endif %}
   <span><i class="ln own"></i>собственост</span><span><i class="ln mgmt"></i>управление</span><span><i class="ln contract"></i>поръчка</span>
-  <span><i class="ln donation"></i>дарение</span><span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln family"></i>≈ роднина</span><span><i class="ln ended"></i>заличена</span>
+  <span><i class="ln donation"></i>дарение</span>{% if not anon() %}<span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln family"></i>≈ роднина</span>{% endif %}<span><i class="ln ended"></i>заличена</span>
 </div>
 {%- endmacro %}
 
