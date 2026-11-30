@@ -65,7 +65,10 @@
       {% for f in l.family %}<li class="warning">≈ {{ f.an }} – {{ f.bn }}: {{ f.role }}</li>{% endfor %}
     </ul>
   </details>
-  <footer>{% if l.case_id %}<a class="btn ghost" href="/cases/{{ l.case_id }}">▤ Отвори казуса</a>
-    {% else %}<form method="post" action="/leads/start"><input type="hidden" name="key" value="{{ l.key }}"><button>▶ Започни разследване</button></form>{% endif %}</footer>
+  <footer>{% if l.dismissed %}<p class="muted">Отхвърлена: „{{ l.dismissed.reason }}“ · {{ l.dismissed.user or "—" }} · {{ l.dismissed.at }}</p>
+    <form method="post" action="/leads/restore"><input type="hidden" name="key" value="{{ l.key }}"><button class="ghost">↺ Върни</button></form>
+    {% elif l.case_id %}<a class="btn ghost" href="/cases/{{ l.case_id }}">▤ Отвори казуса</a>
+    {% else %}<form method="post" action="/leads/start"><input type="hidden" name="key" value="{{ l.key }}"><button>▶ Започни разследване</button></form>
+    <form method="post" action="/leads/dismiss" class="lead-dismiss"><input type="hidden" name="key" value="{{ l.key }}"><input name="reason" required maxlength="300" placeholder="защо е безинтересна"><button class="ghost">✕ Отхвърли</button></form>{% endif %}</footer>
 </article>
 {%- endmacro %}

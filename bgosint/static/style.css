@@ -239,7 +239,9 @@ a.chip:hover { border-color: var(--accent); text-decoration: none; }
 .lead-sentence { font-size: 15.5px; line-height: 1.45; margin: 2px 0; overflow-wrap: anywhere; }
 .lead p { margin: 0; }
 .lead details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
-.lead footer { margin-top: auto; padding-top: 6px; }
+.lead footer { margin-top: auto; padding-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lead-dismiss { display: flex; gap: 6px; flex: 1; min-width: 200px; }
+.lead-dismiss input { flex: 1; min-width: 0; }
 .evidence { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; overflow-wrap: anywhere; }
 .evidence li { margin: 3px 0; }
 .evidence li.warning, .warn-t { color: var(--warn); }

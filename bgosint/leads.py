@@ -2,6 +2,8 @@
 
 Следата е хипотеза за проверка, не история: ≈ съвпаденията в нея стават задължителни твърдения в казуса.
 """
+from datetime import datetime
+
 from .analysis import FLAG_NAMES
 from .family import PARENT_ROLE, SIBLING_ROLE
 from .match import MATCH_ROLE
@@ -126,12 +128,15 @@ def generate(conn, story="", limit=30, scan=400, distinct=False):
     """Най-силните следи. Обектите се подреждат по тегло на флаговете; парите се смятат само за първите `scan`.
     distinct: по една (най-силната) следа на обект, за таблото."""
     leads = []
+    gone = {r[0] for r in conn.execute("SELECT lead_key FROM lead_dismissals")}
     for key, _, codes, _, _ in STORIES:
         if story and key != story:
             continue
         cands = sorted(_flags_by_entity(conn, codes).items(), key=lambda kv: -sum(w for _, _, w in kv[1]))[:scan]
         found = 0
         for eid, flags in cands:
+            if f"{key}:{eid}" in gone:
+                continue
             lead = build(conn, key, eid, flags)
             if lead:
                 leads.append(lead)
@@ -151,3 +156,28 @@ def get(conn, lead_key):
         return None
     flags = _flags_by_entity(conn, BY_KEY[story][2], eid).get(eid)
     return build(conn, story, eid, flags) if flags else None
+
+
+def dismiss(conn, lead_key, reason, user=""):
+    """Журналистът е видял следата и я счита за безинтересна: не се връща в списъка."""
+    reason = reason.strip()
+    if not reason:
+        raise ValueError("Нужна е причина")
+    conn.execute("INSERT OR REPLACE INTO lead_dismissals VALUES(?, ?, ?, ?)",
+                 (lead_key, reason[:300], user or "", datetime.now().isoformat(timespec="seconds")))
+    conn.commit()
+
+
+def restore(conn, lead_key):
+    conn.execute("DELETE FROM lead_dismissals WHERE lead_key=?", (lead_key,))
+    conn.commit()
+
+
+def dismissed(conn, story=""):
+    """Отхвърлените следи с причината; изчезналите след преизчисляване на флаговете се пропускат."""
+    out = []
+    for r in conn.execute("SELECT * FROM lead_dismissals ORDER BY at DESC"):
+        lead = get(conn, r["lead_key"])
+        if lead and (not story or lead["story"] == story):
+            out.append(dict(lead, dismissed=dict(r)))
+    return out

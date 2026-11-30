@@ -117,10 +117,30 @@ def dashboard(request: Request):
 
 
 @app.get("/leads", response_class=HTMLResponse)
-def leads_page(request: Request, story: str = ""):
+def leads_page(request: Request, story: str = "", dismissed: int = 0):
+    story = story if story in leads.BY_KEY else ""
     with conn() as c:
-        items = leads.generate(c, story if story in leads.BY_KEY else "", limit=60)
-    return render(request, "leads.html", leads=items, story=story)
+        items = leads.dismissed(c, story) if dismissed else leads.generate(c, story, limit=60)
+    return render(request, "leads.html", leads=items, story=story, dismissed=dismissed)
+
+
+@app.post("/leads/dismiss")
+def lead_dismiss(request: Request, key: str = Form(...), reason: str = Form("")):
+    with conn() as c:
+        try:
+            leads.dismiss(c, key, reason, request.state.user)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        users.audit(c, request.state.user, "отхвърлена следа", key, reason)
+    return RedirectResponse(request.headers.get("referer") or "/leads", status_code=303)
+
+
+@app.post("/leads/restore")
+def lead_restore(request: Request, key: str = Form(...)):
+    with conn() as c:
+        leads.restore(c, key)
+        users.audit(c, request.state.user, "върната следа", key)
+    return RedirectResponse("/leads?dismissed=1", status_code=303)
 
 
 @app.post("/leads/start")

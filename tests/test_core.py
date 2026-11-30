@@ -351,6 +351,12 @@ def test_web(conn, tmp_path, monkeypatch):
         assert w.get(url).status_code == 200, url
     assert "Хронология" in w.get(f"/cases/{cid}/report", params={"format": "md"}).text
     assert "Доставчици" in w.get("/e/c:000000001").text
+    assert w.post("/leads/dismiss", data={"key": "rigging:c:111111111", "reason": ""}).status_code == 400
+    w.post("/leads/dismiss", data={"key": "rigging:c:111111111", "reason": "скучно"})
+    assert "rigging:c:111111111" not in w.get("/leads").text and "скучно" in w.get("/leads?dismissed=1").text
+    assert conn.execute("SELECT detail FROM audit WHERE target='rigging:c:111111111'").fetchone()[0] == "скучно"
+    w.post("/leads/restore", data={"key": "rigging:c:111111111"})
+    assert "rigging:c:111111111" in w.get("/leads").text
     r = w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "rejected"})
     assert r.status_code == 200 and not conn.execute("SELECT 1 FROM links WHERE src='os:Q1' AND dst='p:hashB'").fetchone()
     for url in ["/map", "/api/map", "/media", "/sanctions", "/declarations", "/audit", "/e/c:111111111",
@@ -399,6 +405,14 @@ def test_leads(conn):
     assert len({l["entity_id"] for l in top}) == len(top)
     assert leads.get(conn, "politics_money:c:222222222")["key"] == lead["key"]
     assert leads.get(conn, "nope:c:1") is None and leads.get(conn, "politics_money:c:000") is None
+    # отхвърлена следа не се връща; с причина, и може да се върне
+    with pytest.raises(ValueError):
+        leads.dismiss(conn, "rigging:c:111111111", "  ")
+    leads.dismiss(conn, "rigging:c:111111111", "вече писано", "ана")
+    assert "rigging:c:111111111" not in {l["key"] for l in leads.generate(conn, limit=100)}
+    assert [l["dismissed"]["reason"] for l in leads.dismissed(conn)] == ["вече писано"]
+    leads.restore(conn, "rigging:c:111111111")
+    assert "rigging:c:111111111" in {l["key"] for l in leads.generate(conn, limit=100)} and not leads.dismissed(conn)
 
 
 def test_case_workspace(conn):

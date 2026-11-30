@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS case_sources(id INTEGER PRIMARY KEY, case_id INTEGER,
 CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, case_id INTEGER, filename TEXT, uploaded TEXT, text TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS doc_hits(doc_id INTEGER, entity_id TEXT, match TEXT);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS lead_dismissals(lead_key TEXT PRIMARY KEY, reason TEXT NOT NULL, user TEXT, at TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, text, tokenize='trigram');
 """
 
