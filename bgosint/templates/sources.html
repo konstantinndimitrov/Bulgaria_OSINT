@@ -22,6 +22,18 @@
     <td>{{ meta.donations_last or '—' }}; {{ counts.get('ЕРИК,', 0) }} връзки</td><td>публичен регистър</td></tr>
   <tr><td><b>Kohesio</b><div class="small"><a href="https://kohesio.ec.europa.eu/" target="_blank" rel="noopener">Европейска комисия</a></div></td>
     <td>Проекти с еврофондове 2014–2020 и 2021–2027 с ЕИК на бенефициента.</td><td>{{ meta.eufunds_last or '—' }}</td><td>свободна повторна употреба</td></tr>
+  <tr><td><b>ИСУН 2020</b><div class="small"><a href="https://2020.eufunds.bg/bg/0/0/OpenData" target="_blank" rel="noopener">Open Data API</a></div></td>
+    <td>Договори на бенефициентите на еврофондове с изпълнители и подизпълнители, с ЕИК.</td><td>{{ meta.isun_last or '—' }}</td><td>отворени данни</td></tr>
+  <tr><td><b>ДФ „Земеделие“</b><div class="small"><a href="https://seu.dfz.bg/seu/f?p=727:8110" target="_blank" rel="noopener">публични справки</a></div></td>
+    <td>Изплатени земеделски субсидии по бенефициенти. Без ЕИК: фирмите се свързват с ТР по еднозначно име; физическите лица не се внасят.</td>
+    <td>{{ meta.subsidies_last or '—' }}</td><td>публикуване по чл. 98 от Регл. (ЕС) 2021/2116</td></tr>
+  <tr><td><b>ЦИК</b><div class="small"><a href="https://results.cik.bg/mi2023/" target="_blank" rel="noopener">местни избори 2023</a></div></td>
+    <td>Кандидати за кмет и общински съветник. Без идентификатор: свързват се с ТР само по пълно име. Кандидатите, не избраните.</td>
+    <td>{{ meta.cik_last or '—' }}</td><td>отворени данни</td></tr>
+  <tr><td><b>Народно събрание</b><div class="small"><a href="https://www.parliament.bg" target="_blank" rel="noopener">parliament.bg</a></div></td>
+    <td>Депутати от 50-о Народно събрание насам: мандати, комисии и внесени законопроекти (назад до 2017 г.).
+      Свързват се с ТР по пълно име. Поименните гласувания не са включени.</td>
+    <td>{{ meta.parliament_last or '—' }}</td><td>публична информация</td></tr>
   <tr><td><b>OCR</b></td><td>Tesseract с български и английски модел (tessdata_fast) за сканирани PDF и снимки в „Документи“.</td>
     <td>локално</td><td>Apache 2.0</td></tr>
 </table>
@@ -30,6 +42,7 @@
 <ul class="muted">
   <li>Декларации пред КПК (register.cacbg.bg): сайтът връща грешка в сертификата.</li>
   <li>Имотен регистър: платен.</li>
+  <li>Длъжници към НАП: справката изисква вход с ПИК или електронен подпис, няма масово изтегляне.</li>
 </ul>
 
 <h2>Обновяване</h2>

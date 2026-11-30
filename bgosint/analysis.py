@@ -1,10 +1,11 @@
 """Червени флагове и откриване на обръчи. Флаговете са сигнал за проверка, не доказателство."""
+import re
 import sys
 from collections import defaultdict
 
 import networkx as nx
 
-from . import family, procurement
+from . import db, family, procurement
 from .family import PARENT_ROLE, SIBLING_ROLE
 from .ingest_tr import OWNER_ROLES
 from .match import MATCH_ROLE
@@ -17,6 +18,17 @@ OFFSHORE_COUNTRIES = {"БРИТАНСКИ ВИРДЖИНСКИ ОСТРОВИ", 
                       "КАЙМАНОВИ ОСТРОВИ", "БАХАМСКИ ОСТРОВИ", "НЕВИС", "СЕНТ КИТС И НЕВИС", "ГИБРАЛТАР",
                       "ОСТРОВ МАН", "ДЖЪРСИ", "ГЪРНЗИ", "ЛИХТЕНЩАЙН", "МОНАКО", "АНДОРА", "БЕРМУДСКИ ОСТРОВИ",
                       "ВАНУАТУ", "САМОА", "ОАЕ", "ОБЕДИНЕНИ АРАБСКИ ЕМИРСТВА"}
+
+# (думи в комисия/законопроект, колко получава фирмата от този сектор, вид пари)
+# shortcut: секторите са по ключови думи; надграждане, ако дават много фалшиви сигнали
+MP_SECTORS = [
+    (r"земедел|храни|селските|горите|рибарство",
+     "SELECT sum(eu_budget) FROM eu_projects WHERE beneficiary_id=? AND id LIKE 'dfz:%'", "земеделски субсидии"),
+    (r"европейските фондове|еврофонд|кохезион",
+     "SELECT sum(eu_budget) FROM eu_projects WHERE beneficiary_id=? AND id NOT LIKE 'dfz:%'", "от еврофондове"),
+    (r"обществените поръчки|регионалн|благоустройство|устройство на територията|пътищата|строителството",
+     "SELECT sum(value) FROM contracts WHERE winner_id=?", "от обществени поръчки"),
+]
 
 FLAG_NAMES = {
     "pep": "Свързана с политически експонирано лице",
@@ -47,6 +59,9 @@ FLAG_NAMES = {
     "revolving_door": "Въртяща се врата: политик и бизнес",
     "phoenix": "Фирма „феникс“",
     "media_political": "Медия, свързана с политик или дарител",
+    "local_politician": "Свързана с кандидат на местни избори",
+    "local_contract": "Поръчки от общината на свързан местен политик",
+    "mp_interest": "Депутат работи по сектора, от който фирмата му получава пари",
 }
 
 
@@ -93,6 +108,38 @@ def compute_flags(conn):
             add(l[0], "sanctioned", detail, conf_weight(5, r["c"]))
     for r in conn.execute("SELECT entity_id, detail FROM tags WHERE tag = 'санкции' AND entity_id LIKE 'c:%'").fetchall():
         add(r[0], "sanctioned", r[1][:200], 6)
+    # CROSS JOIN: от кандидатите към връзките; иначе SQLite обхожда всички връзки
+    # кандидати на местните избори (ЦИК, ≈ по пълно име): фирми, в които имат действаща роля; поръчки от същата община
+    for r in conn.execute(f"""
+        SELECT DISTINCT l.dst cid, e.name, e.address mun, t.detail, m.confidence c FROM tags t
+        CROSS JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}'
+        CROSS JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%'
+             AND l.role != '{CONTRACT_ROLE}'
+        JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'кандидат (местни избори)'""").fetchall():
+        who = f"{r['name']} ({r['detail']}), съвпадение по име, {conf_text(r['c'])}"
+        add(r["cid"], "local_politician", who, conf_weight(2, r["c"]))
+        mun = db.core_name(r["mun"] or "")  # „община банско“
+        own = {mun, f"{mun.split(' ', 1)[-1]} община"}  # „Столична община“
+        for k in conn.execute("SELECT buyer_name, count(*) n, sum(value) v FROM contracts WHERE winner_id=? GROUP BY buyer_name",
+                              (r["cid"],)).fetchall():
+            if db.core_name(k["buyer_name"] or "") in own:
+                add(r["cid"], "local_contract", f"{k['n']} поръчки за {k['v'] or 0:,.0f} € от {k['buyer_name']}; {who}",
+                    conf_weight(4, r["c"]))
+    # депутат (≈) с комисия или внесени законопроекти в сектора, от който фирмата му получава пари
+    for r in conn.execute(f"""
+        SELECT DISTINCT l.dst cid, e.id mp, e.name, m.confidence c FROM entities e
+        CROSS JOIN links m ON m.src = e.id AND m.role = '{MATCH_ROLE}'
+        CROSS JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%'
+             AND l.role != '{CONTRACT_ROLE}'
+        WHERE e.id LIKE 'ns:%'""").fetchall():
+        work = [t[0] for t in conn.execute("SELECT detail FROM tags WHERE entity_id=? AND tag='комисия (НС)'", (r["mp"],))]
+        work += [t[0] for t in conn.execute("SELECT text FROM events WHERE entity_id=? AND kind='bill'", (r["mp"],))]
+        for words, sql, kind in MP_SECTORS:
+            hits = [w for w in work if re.search(words, w, re.I)]
+            v = hits and conn.execute(sql, (r["cid"],)).fetchone()[0]
+            if v:
+                add(r["cid"], "mp_interest", f"{r['name']}: {hits[0][:150]}{f' и още {len(hits) - 1}' if len(hits) > 1 else ''}; "
+                                              f"фирмата получава {v:,.0f} € {kind}; {conf_text(r['c'])}", conf_weight(4, r["c"]))
     # декларирани от самите длъжностни лица участия (КПК): сигурна връзка, не съвпадение по име
     for r in conn.execute("""
         SELECT DISTINCT l.dst cid, h.name holder, coalesce(o.name, h.name) official, l.role,
@@ -116,14 +163,17 @@ def compute_flags(conn):
         add(r["cid"], "family_transfer", f"{r['an']} излиза ({r['until']}), {r['bn']} влиза ({r['since']}); "
                                          "възможни роднини по имената", 2)
     # роднина на ПЕП с действаща роля на собственик или управител
+    # роднините се търсят по индекс от двете страни (src/dst): `m.dst IN (f.src, f.dst)` обхождаше всички роднински връзки
+    fam = f"f.role IN ('{PARENT_ROLE}', '{SIBLING_ROLE}')"
     for r in conn.execute(f"""
-        SELECT DISTINCT l.dst cid, pep.name pn, rel.name rn FROM tags t
-        JOIN entities pep ON pep.id = t.entity_id
-        JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}'
-        JOIN links f ON f.role IN ('{PARENT_ROLE}', '{SIBLING_ROLE}') AND m.dst IN (f.src, f.dst)
-        JOIN entities rel ON rel.id = CASE WHEN f.src = m.dst THEN f.dst ELSE f.src END
-        JOIN links l ON l.src = rel.id AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител')
-        WHERE t.tag = 'ПЕП'""").fetchall():
+        WITH pm AS (SELECT DISTINCT t.entity_id pep, m.dst p FROM tags t
+                    CROSS JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' WHERE t.tag = 'ПЕП'),
+             rel AS (SELECT pm.pep, f.dst r FROM pm CROSS JOIN links f ON f.src = pm.p AND {fam}
+                     UNION SELECT pm.pep, f.src FROM pm CROSS JOIN links f ON f.dst = pm.p AND {fam})
+        SELECT DISTINCT l.dst cid, pep.name pn, e.name rn FROM rel
+        JOIN entities pep ON pep.id = rel.pep JOIN entities e ON e.id = rel.r
+        CROSS JOIN links l ON l.src = rel.r AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител')
+        """).fetchall():
         add(r["cid"], "pep_family", f"{r['rn']} е възможен роднина на {r['pn']} (ПЕП); двойно съвпадение по имена", 2)
     # офшорен контрол или собственик от офшорна юрисдикция
     for r in conn.execute("SELECT entity_id FROM tags WHERE tag='офшорен контрол'").fetchall():

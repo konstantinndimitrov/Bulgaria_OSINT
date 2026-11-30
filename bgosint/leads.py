@@ -10,8 +10,12 @@ from .report import money
 # (ключ, заглавие, флагове – поне един, трябват ли обществени пари, изречение)
 STORIES = [
     ("politics_money", "Политика и обществени пари",
-     {"pep", "declared", "revolving_door", "pep_family", "donor", "donor_money", "pep_money"}, True,
+     {"pep", "declared", "revolving_door", "pep_family", "donor", "donor_money", "pep_money", "local_politician"}, True,
      "{subj} получава {amount} от {kind} и има връзка с политиката: {why}."),
+    ("mp_interest", "Депутат и законите за собствения му бизнес", {"mp_interest"}, True,
+     "{subj} получава {amount} от {kind}, а свързан депутат работи по същия сектор: {why}."),
+    ("local_money", "Местен политик и поръчки от собствената община", {"local_contract"}, True,
+     "{subj} получава {amount} от {kind}, а свързан кандидат на местните избори е от същата община: {why}."),
     ("rigging", "Възможно нагласени поръчки",
      {"collusion", "bid_rotation", "cover_bidder", "single_bid_pair", "concentration"}, False,
      "{subj}{got} участва в поръчки със сигнали за нагласяване: {why}."),
@@ -76,11 +80,12 @@ def evidence(conn, eid, flags):
             "url": f"/e/{eid}", "kind": "flag"} for code, detail, _ in flags]
     for c in conn.execute(f"SELECT * FROM contracts WHERE winner_id=? ORDER BY value DESC LIMIT {TOP_CONTRACTS}", (eid,)):
         out.append({"text": f"Поръчка от {c['buyer_name']} за {money(c['value'])} ({c['bids'] or '?'} оферти, {c['date']}): "
-                            f"„{c['title']}“", "source": f"TED/ЦАИС {c['notice'] or c['id']}", "url": c["url"], "kind": "fact"})
+                            f"„{c['title']}“", "source": f"{'ИСУН' if c['id'].startswith('isun:') else 'TED/ЦАИС'} {c['notice'] or c['id']}", "url": c["url"], "kind": "fact"})
     for p in conn.execute(f"SELECT * FROM eu_projects WHERE beneficiary_id=? ORDER BY eu_budget DESC LIMIT {TOP_PROJECTS}",
                           (eid,)):
         out.append({"text": f"Проект „{p['name']}“: {money(p['eu_budget'])} от ЕС ({p['programme']})",
-                    "source": f"Kohesio {p['code']}", "url": p["url"], "kind": "fact"})
+                    "source": f"{p['authority'] if p['id'].startswith('dfz:') else 'Kohesio'} {p['code'] or ''}".strip(),
+                    "url": p["url"], "kind": "fact"})
     return out
 
 

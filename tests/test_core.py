@@ -4,8 +4,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from bgosint import (analysis, casework, db, declarations, donations, eop, eufunds, geo, graph, ingest_tr, media, nlp, ocr,
-                     opensanctions, leads, ted, users)
+import zipfile
+
+from bgosint import (analysis, casework, cik, db, declarations, donations, eop, eufunds, geo, graph, ingest_tr, isun, media,
+                     nlp, ocr, opensanctions, leads, parliament, subsidies, ted, users)
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -24,6 +26,24 @@ DONATIONS = [  # реална структура на отговора на ЕР
     {"fullName": "Иван Тестов", "donateTo": "ПАРТИЯ ТЕСТ - Партия", "donationDate": "2024-03-11T00:00:00",
      "donationType": "Парично", "donationPrice": 100.0, "donationValue": 0.0},
 ]
+
+
+ISUN = {  # реална структура на отговора на ИСУН Open Data API (съкратена)
+    "projects": [{"id": "BG16RFOP001-1.001-0001", "projectBeneficiary": {"entityId": "b1"}}],
+    "contracts": [{"entityId": "w1", "contractId": "BG16RFOP001-1.001-0001(ДОГ-1/01.03.2024)",
+                   "signatureDate": "2024-03-01T00:00:00", "amount": 195583.0, "description": "Ремонт на училище",
+                   "subcontractEntities": [{"entityId": "s1"}]}],
+    "entities": [{"entityId": "b1", "entityUin": "000000001", "entityName": "ОБЩИНА ТЕСТ"},
+                 {"entityId": "w1", "entityUin": "222222222", "entityName": "БЕТА ХОЛДИНГ ГРУП ООД"},
+                 {"entityId": "s1", "entityUin": "444444444", "entityName": "ДЕЛТА ТЕСТ ЕООД"}],
+}
+
+CIK_CANDIDATES = "101;0101. Тест;1;ПАРТИЯ ТЕСТ;101;Георги Новов Новов;\n101;0101. Тест;1;ПАРТИЯ ТЕСТ;102;Иван Тестов;\n"
+
+DFZ_CSV = ('"Име или код на бенефициент";"Фамилно име на бенефициент";"Група";"Област";"Община";"Код";"Интервенция";'
+           '"Обща сума"\n"АЛФА ТЕСТ ЕООД";"-";"-";"Видин";"Видин";"-";"Общо";"19558.3"\n'
+           '"АЛФА ТЕСТ ЕООД";"-";"-";"Видин";"Видин";"I.1";"Интервенция";"9779.15"\n'
+           '"ИВАН";"ТЕСТОВ";"-";"Видин";"Видин";"-";"Общо";"500"\n').encode("cp1251")
 
 
 RIGGED = [  # Алфа и Делта са на един адрес и „се състезават“; общината възлага все на Алфа с една оферта
@@ -245,6 +265,52 @@ def test_donations_and_eufunds(conn):
     assert p["eu_budget"] == 85000 and p["start"] == "2024-02-01" and p["period"] == "2021-2027"
     codes = {r["code"] for r in conn.execute("SELECT code FROM flags WHERE entity_id='c:222222222'")}
     assert {"donor", "donor_money"} <= codes  # собственикът е дарител, фирмата получава еврофондове
+
+
+def test_isun_cik_subsidies(conn, tmp_path):
+    isun.store(conn, ISUN)
+    with zipfile.ZipFile(tmp_path / "mi.zip", "w") as z:
+        z.writestr("ОС/local_candidates_29.10.2023.txt", CIK_CANDIDATES)
+    cik.run(conn, tmp_path / "mi.zip")
+    (tmp_path / "2025-Видин.csv").write_bytes(DFZ_CSV)
+    subsidies.import_csv(conn, tmp_path / "2025-Видин.csv", 2025)
+    analysis.run(conn)
+    c = conn.execute("SELECT * FROM contracts WHERE id LIKE 'isun:%'").fetchone()
+    assert (c["buyer_id"], c["winner_id"], round(c["value"])) == ("c:000000001", "c:222222222", 100000)
+    assert conn.execute("SELECT 1 FROM links WHERE src='c:444444444' AND dst='c:222222222' AND role='подизпълнител'").fetchone()
+    # кандидатът с пълно име се свързва с ТР, а фирмата му печели от същата община
+    assert conn.execute("SELECT dst FROM links WHERE src='cik:101:георги новов новов' AND role LIKE '≈%'").fetchone()[0] == "p:hashC"
+    assert not conn.execute("SELECT 1 FROM links WHERE src='cik:101:иван тестов' AND role LIKE '≈%'").fetchone()
+    codes = {r[0] for r in conn.execute("SELECT code FROM flags WHERE entity_id='c:222222222'")}
+    assert {"local_politician", "local_contract"} <= codes
+    assert any(l["story"] == "local_money" for l in leads.generate(conn, story="local_money"))
+    # субсидиите: само общият ред на фирмата, с ЕИК по еднозначно име; физическото лице не се внася
+    rows = conn.execute("SELECT beneficiary_id, round(eu_budget) FROM eu_projects WHERE id LIKE 'dfz:%'").fetchall()
+    assert [tuple(r) for r in rows] == [("c:111111111", 10000.0)]
+
+
+MP_PROFILE = {  # реална структура на /api/v1/mp-profile (съкратена)
+    "A_ns_MP_id": 9001, "A_ns_MPL_Name1": "ГЕОРГИ", "A_ns_MPL_Name2": "НОВОВ", "A_ns_MPL_Name3": "НОВОВ",
+    "A_ns_CoalL_value": "ПАРТИЯ ТЕСТ",
+    "mshipList": [{"A_ns_CT_id": 1, "A_ns_CL_value": "51-во Народно събрание", "A_ns_MP_PosL_value": "член",
+                   "A_ns_MSP_date_F": "2024-11-11", "A_ns_MSP_date_T": "2026-03-26"},
+                  {"A_ns_CT_id": 3, "A_ns_CL_value": "Комисия по европейските фондове", "A_ns_MP_PosL_value": "член",
+                   "A_ns_MSP_date_F": "2024-11-20", "A_ns_MSP_date_T": "9999-12-31"}],
+    "legImportList": [{"DAT_DOC": "2025-01-15", "RN_DOC": "51-554-01-1", "ANOT": "Законопроект за изменение на Закона за туризма"}],
+}
+
+
+def test_parliament(conn):
+    assert parliament.store(conn, [MP_PROFILE]) == 1
+    assert conn.execute("SELECT dst FROM links WHERE src='ns:9001' AND role LIKE '≈%'").fetchone()[0] == "p:hashC"
+    assert conn.execute("SELECT end FROM positions WHERE entity_id='ns:9001'").fetchone()[0] == "2026-03-26"
+    assert conn.execute("SELECT 1 FROM events WHERE entity_id='ns:9001' AND kind='bill'").fetchone()
+    analysis.run(conn)
+    # собственикът на Бета е в комисията по еврофондове, а Бета получава еврофондове
+    detail = conn.execute("SELECT detail FROM flags WHERE entity_id='c:222222222' AND code='mp_interest'").fetchone()[0]
+    assert "европейските фондове" in detail and "туризма" not in detail
+    assert parliament.store(conn, [MP_PROFILE]) == 1  # повторен внос не дублира
+    assert conn.execute("SELECT count(*) FROM events WHERE entity_id='ns:9001'").fetchone()[0] == 1
 
 
 def test_web(conn, tmp_path, monkeypatch):

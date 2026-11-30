@@ -32,10 +32,12 @@ CREATE TABLE IF NOT EXISTS links(
   PRIMARY KEY(src, dst, role, since)
 );
 CREATE INDEX IF NOT EXISTS links_dst ON links(dst);
+CREATE INDEX IF NOT EXISTS links_role ON links(role);  -- анализът търси по вид връзка (роднини, ликвидатори, ≈)
 CREATE TABLE IF NOT EXISTS tags(
   entity_id TEXT NOT NULL, tag TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', source TEXT,
   PRIMARY KEY(entity_id, tag, detail)
 );
+CREATE INDEX IF NOT EXISTS tags_tag ON tags(tag);
 CREATE TABLE IF NOT EXISTS contracts(
   id TEXT PRIMARY KEY, notice TEXT, buyer_id TEXT, buyer_name TEXT, winner_id TEXT, winner_name TEXT,
   value REAL, currency TEXT, date TEXT, procedure TEXT, bids INTEGER, cpv TEXT, title TEXT, url TEXT
@@ -124,6 +126,9 @@ def connect(path):
     conn.row_factory = sqlite3.Row
     conn.create_function("search_text", 1, search_text, deterministic=True)
     conn.execute("PRAGMA journal_mode=WAL")
+    # голяма база (GB): повече кеш и mmap, временните таблици в паметта, по-малко fsync (WAL го позволява)
+    for p in ("cache_size=-262144", "mmap_size=1073741824", "temp_store=MEMORY", "synchronous=NORMAL"):
+        conn.execute(f"PRAGMA {p}")
     conn.executescript(SCHEMA)
     # бази от по-стара версия
     if "note" not in {r[1] for r in conn.execute("PRAGMA table_info(docs)")}:

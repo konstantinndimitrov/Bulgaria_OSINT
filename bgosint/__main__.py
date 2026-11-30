@@ -10,6 +10,10 @@
   icij [--no-download]
   donations                          дарения за партии от ЕРИК (Сметна палата)
   eufunds [--no-download]            еврофондове от Kohesio
+  isun [--no-download]               изпълнители и подизпълнители по еврофондовете (ИСУН 2020)
+  subsidies [--no-download]          земеделски субсидии (ДФ „Земеделие“)
+  cik [--no-download]                кандидати на местните избори 2023 (ЦИК)
+  parliament [--no-download]         депутати: мандати, комисии, законопроекти (parliament.bg)
   declarations [--years 2025,2024]   декларации пред КПК: декларирани дялове и акции, потвърждение на самоличност
   media                              медии (регистър на СЕМ)
   geo [--no-download]                координати на населените места за картата (GeoNames)
@@ -21,11 +25,11 @@ import argparse
 import getpass
 import os
 
-from . import (alerts, analysis, db, declarations, donations, eop, eufunds, geo, icij, ingest_tr, media, opensanctions,
-               ted, tr_download, users)
+from . import (alerts, analysis, cik, db, declarations, donations, eop, eufunds, geo, icij, ingest_tr, isun, media,
+               opensanctions, parliament, subsidies, ted, tr_download, users)
 
 SOURCES = ["update", "daily", "tr-download", "tr-import", "ted", "eop", "opensanctions", "icij", "donations", "eufunds",
-           "declarations", "media", "geo", "analyze", "alerts", "adduser"]
+           "isun", "subsidies", "cik", "parliament", "declarations", "media", "geo", "analyze", "alerts", "adduser"]
 
 
 def main(argv=None):
@@ -80,6 +84,20 @@ def main(argv=None):
         if not a.no_download:
             eufunds.download(d("kohesio"))
         eufunds.run(conn, d("kohesio"))
+    if (full and c != "daily") or c == "isun":  # големи/редки източници: не всяка нощ
+        if not a.no_download:
+            isun.download(d("isun"))
+        isun.run(conn, d("isun"))
+    if (full and c != "daily") or c == "subsidies":
+        if not a.no_download:
+            subsidies.download(d("dfz"))
+        subsidies.run(conn, d("dfz"))
+    if (full and c != "daily") or c == "cik":
+        cik.run(conn, d("cik", "mi2023.zip") if a.no_download else cik.download(d("cik")))
+    if (full and c != "daily") or c == "parliament":
+        if not a.no_download:
+            parliament.download(d("parliament"))
+        parliament.run(conn, d("parliament"))
     if full or c == "declarations":
         declarations.run(conn, d("kpk"), a.years.split(",") if a.years else None)
     if full or c == "media":
