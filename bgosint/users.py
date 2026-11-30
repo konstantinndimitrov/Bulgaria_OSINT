@@ -28,7 +28,9 @@ def add(conn, name, password):
 
 
 def enabled(conn):
-    conn.execute(SCHEMA)
+    # само четене: CREATE TABLE IF NOT EXISTS би чакал, докато анализът пише в базата
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'users'").fetchone():
+        return False
     return conn.execute("SELECT count(*) FROM users").fetchone()[0] > 0
 
 

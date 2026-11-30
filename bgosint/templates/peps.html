@@ -2,9 +2,18 @@
 {% block title %}Политически лица · bulgaria_osint{% endblock %}
 {% block body %}
 <h1>Политически експонирани лица</h1>
-<p class="muted">Народни представители и магистрати (OpenSanctions, CC BY-NC) и национален списък за финансиране на тероризма.
+<p class="muted">Длъжностни лица от декларациите пред КПК, народни представители (parliament.bg) и магистрати (OpenSanctions, CC BY-NC) и национален списък за финансиране на тероризма.
   Връзката с ТР е <b>съвпадение по пълно име</b> (до 3 кандидата): проверете самоличността преди публикуване.</p>
-<form class="big-search" action="/peps"><input name="q" value="{{ q }}" placeholder="Филтър по име" aria-label="Филтър по име"><button>Филтрирай</button></form>
+<p class="chips">
+  <a class="chip {{ 'sel' if not group }}" href="{{ request.url.remove_query_params(['group', 'page']) }}">всички</a>
+  {% for k, g in groups.items() %}<a class="chip {{ 'sel' if group == k }}" href="{{ request.url.include_query_params(group=k).remove_query_params('page') }}">{{ g[0] }} <b>{{ counts[k] }}</b></a>{% endfor %}
+</p>
+<form class="card filters" action="/peps">
+  {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+  <input name="q" value="{{ q }}" placeholder="Име, длъжност или институция (напр. кмет, Пловдив, НАП)" aria-label="Име, длъжност или институция" size="45">
+  <label class="chk"><input type="checkbox" name="firms" value="1" {{ 'checked' if firms }}> само с фирми</label>
+  <button>Филтрирай</button>
+</form>
 <table class="tbl">
   <thead><tr><th>Лице</th><th>Категория</th><th>Съвпадения в ТР</th><th class="num">Фирми</th></tr></thead>
   {% for r in rows %}

@@ -133,11 +133,15 @@ def connect(path):
     conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.create_function("search_text", 1, search_text, deterministic=True)
+    conn.create_function("lower_bg", 1, lambda s: s.lower() if s else s, deterministic=True)  # lower() на SQLite е само за латиница
     conn.execute("PRAGMA journal_mode=WAL")
     # голяма база (GB): повече кеш и mmap, временните таблици в паметта, по-малко fsync (WAL го позволява)
     for p in ("cache_size=-262144", "mmap_size=1073741824", "temp_store=MEMORY", "synchronous=NORMAL"):
         conn.execute(f"PRAGMA {p}")
-    conn.executescript(SCHEMA)
+    # CREATE … IF NOT EXISTS иска заключване за запис дори когато всичко съществува: докато анализът пише,
+    # всяка страница би чакала. Затова схемата се пуска само ако липсва таблица или индекс (четенето не чака).
+    if not set(re.findall(r"IF NOT EXISTS (\w+)", SCHEMA)) <= {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}:
+        conn.executescript(SCHEMA)
     # бази от по-стара версия
     if "note" not in {r[1] for r in conn.execute("PRAGMA table_info(docs)")}:
         conn.execute("ALTER TABLE docs ADD COLUMN note TEXT")

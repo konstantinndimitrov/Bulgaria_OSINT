@@ -147,7 +147,7 @@ def compute_flags(conn):
         FROM links l JOIN entities h ON h.id = l.src
         LEFT JOIN links r ON r.src = l.src AND r.role = 'декларира участие на'
         LEFT JOIN entities o ON o.id = r.dst
-        WHERE l.role LIKE '%(КПК)' AND l.src LIKE 'kpk:%'""").fetchall():
+        WHERE l.role IN ('декларирани дялове (КПК)', 'декларирани акции (КПК)', 'прехвърлени дялове (КПК)') AND l.src LIKE 'kpk:%'""").fetchall():
         who = r["holder"] if r["holder"] == r["official"] else f"{r['holder']} (свързано лице на {r['official']})"
         add(r["cid"], "declared", f"{who}: {r['role']}; {(r['pos'] or '')[:120]}", 3)
         add(r["cid"], "pep", f"{r['official']} декларира участие (КПК), потвърдено", 4)
@@ -293,7 +293,8 @@ def compute_rings(conn, min_companies=3):
     conn.execute("DELETE FROM ring_info")
     g = nx.Graph()
     for r in conn.execute(f"""SELECT src, dst FROM links WHERE until IS NULL AND role NOT LIKE '≈%'
-                              AND role NOT IN ('{CONTRACT_ROLE}', 'дарител') AND src NOT LIKE 'icij:%'"""):
+                              AND role NOT IN ('{CONTRACT_ROLE}', 'дарител', 'декларирани акции (КПК)')
+                              AND src NOT LIKE 'icij:%'"""):  # акции (напр. от борсата) не са контрол върху фирмата
         g.add_edge(r["src"], r["dst"])
     hubs = [n for n, d in g.degree() if d > HUB_LIMIT]
     g.remove_nodes_from(hubs)
