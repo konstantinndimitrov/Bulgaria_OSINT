@@ -557,3 +557,21 @@ def test_schemes(conn):
     assert ("c:444444444", "donation_to_ruling") in codes
     assert not any(c == "split_threshold" and e != "c:333333333" for e, c, _ in found)
     assert schemes.municipality_of("СТОЛИЧНА ОБЩИНА") == "столична" and schemes.surname("Мария Тестева") == schemes.surname("Иван Тестев")
+
+
+def test_cais_links(conn, monkeypatch):
+    from bgosint import eop
+    pages = {"https://storage.eop.bg/open-data-2024-01-02/": b"<Key>x \xd0\xb4\xd0\xbe\xd0\xb3\xd0\xbe\xd0\xb2\xd0\xbe\xd1\x80\xd0\xb8.json</Key>"}
+    def get(url, timeout=0):
+        if url in pages:
+            return pages[url], {}
+        if url.startswith("https://storage.eop.bg/open-data-2024-01-02/x"):
+            return b'[{"uniqueProcurementNumber": "00001-2024-0001", "tenderId": 4242}]', {}
+        raise __import__("urllib.error").error.HTTPError(url, 404, "Not Found", {}, None)
+    monkeypatch.setattr(eop.net, "get", get)
+    monkeypatch.setattr(eop, "CAIS_START", __import__("datetime").date(2024, 1, 1))
+    monkeypatch.setattr(eop, "date", type("D", (), {"today": staticmethod(lambda: __import__("datetime").date(2024, 1, 3)),
+                                                   "fromisoformat": staticmethod(__import__("datetime").date.fromisoformat)}))
+    conn.execute("INSERT INTO contracts(id, notice, url) VALUES('eop:t:1', '00001-2024-0001', NULL)")
+    eop.cais_links(conn, workers=1)
+    assert conn.execute("SELECT url FROM contracts WHERE id='eop:t:1'").fetchone()[0] == "https://app.eop.bg/today/4242"

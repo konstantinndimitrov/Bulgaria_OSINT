@@ -74,6 +74,8 @@ def main(argv=None):
         if not a.no_download:
             eop.download(d("eop"))
         eop.run(conn, d("eop"))
+        if not a.no_download:
+            eop.cais_links(conn)  # линкове към ЦАИС: новите дни от отворените данни
     if full or c == "opensanctions":
         if not a.no_download:
             opensanctions.download(d("opensanctions"))

@@ -16,9 +16,13 @@ from .ted import BGN_PER_EUR, ROLE
 ORG_LIST = ("https://data.egov.bg/data?q=%D0%B4%D0%BE%D0%B3%D0%BE%D0%B2%D0%BE%D1%80%D0%B8&org%5B0%5D=502&page={}")
 DATASET = "https://data.egov.bg/data/view/{}"
 DOWNLOAD = "https://data.egov.bg/resource/download/{}/csv"
-# ЦАИС отваря поръчка само по вътрешния си номер (app.eop.bg/today/507883), а отворените данни дават само УНП:
-# за тях линк няма, УНП се показва за търсене. РОП дава номера на преписката в регистъра на АОП.
+# ЦАИС отваря поръчка само по вътрешния си номер (app.eop.bg/today/507883), а наборите в data.egov.bg дават само УНП.
+# Вътрешният номер (tenderId) е в дневните отворени данни на ЦАИС (storage.eop.bg, CC BY 4.0): от тях се пази
+# таблицата УНП -> номер. РОП дава номера на преписката в регистъра на АОП.
 AOP_CASE = "https://www.aop.bg/case2.php?mode=show_case&case_id={}"
+CAIS_TENDER = "https://app.eop.bg/today/{}"
+CAIS_DAY = "https://storage.eop.bg/open-data-{}/"
+CAIS_START = date(2020, 6, 14)  # от тази дата ЦАИС е задължителна
 TITLE = re.compile(r"Договори и изменения на договори\s*-\s*(\d{4})\s*\(информация от ([^)]+)\)")
 
 
@@ -156,3 +160,69 @@ def run(conn, dest="data/eop"):
         print(f"{f.name}: {n} договора, {dup} пропуснати като дубликати на TED", file=sys.stderr)
     db.set_meta(conn, "eop_last", date.today().isoformat())
     conn.commit()
+
+
+def cais_day(day, tries=3):
+    """[(УНП, номер)] за един ден; [] ако денят не е публикуван; None, ако сървърът не отговаря и след опитите."""
+    import time
+    for attempt in range(tries):
+        try:
+            return _cais_day(day)
+        except Exception as ex:  # таймаут или прекъсната връзка: нов опит след пауза
+            err = ex
+            time.sleep(5 + 20 * attempt)
+    print(f"ЦАИС {day}: {err}", file=sys.stderr)
+    return None
+
+
+def _cais_day(day):
+    import json
+    import urllib.parse
+    import urllib.error
+    try:
+        listing = net.get(CAIS_DAY.format(day), timeout=60)[0].decode("utf-8", "replace")
+    except urllib.error.HTTPError:  # 403/404: за този ден няма данни
+        return []
+    out = []
+    for key in re.findall(r"<Key>([^<]+)</Key>", listing):
+        if "поръчки" in key or "договори" in key:
+            body = net.get(CAIS_DAY.format(day) + urllib.parse.quote(key), timeout=120)[0]
+            for r in json.loads(body.decode("utf-8-sig") or "[]"):
+                if r.get("uniqueProcurementNumber") and r.get("tenderId"):
+                    out.append((r["uniqueProcurementNumber"], int(r["tenderId"])))
+    return out
+
+
+def cais_links(conn, workers=4):
+    """Попълва УНП -> номер от последния обработен ден до днес и слага линковете към ЦАИС на договорите."""
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import timedelta
+    last = db.get_meta(conn).get("cais_day")
+    start = date.fromisoformat(last) + timedelta(days=1) if last else CAIS_START
+    days = [(start + timedelta(days=i)).isoformat() for i in range((date.today() - start).days + 1)]
+    failed = []
+    with ThreadPoolExecutor(workers) as pool:
+        for i, (day, pairs) in enumerate(zip(days, pool.map(cais_day, days))):
+            if pairs is None:
+                failed.append(day)
+                continue
+            conn.executemany("INSERT OR REPLACE INTO cais_tenders VALUES(?, ?)", pairs)
+            if i % 100 == 0:
+                db.set_meta(conn, "cais_day", day)
+                conn.commit()
+                print(f"ЦАИС номера: {day}", file=sys.stderr)
+    missing = []
+    for day in failed:  # още един опит накрая; пропуснатите се изброяват
+        pairs = cais_day(day)
+        if pairs is None:
+            missing.append(day)
+        else:
+            conn.executemany("INSERT OR REPLACE INTO cais_tenders VALUES(?, ?)", pairs)
+    if missing:
+        print(f"ЦАИС: пропуснати дни (сървърът не отговаря): {', '.join(missing)}", file=sys.stderr)
+    if days:
+        db.set_meta(conn, "cais_day", days[-1])
+    n = conn.execute(f"""UPDATE contracts SET url = '{CAIS_TENDER.format("")}' || (SELECT tender_id FROM cais_tenders t WHERE t.unp = contracts.notice)
+                         WHERE id LIKE 'eop:%' AND url IS NULL AND notice IN (SELECT unp FROM cais_tenders)""").rowcount
+    conn.commit()
+    print(f"ЦАИС: {conn.execute('SELECT count(*) FROM cais_tenders').fetchone()[0]} номера, {n} нови линка", file=sys.stderr)
