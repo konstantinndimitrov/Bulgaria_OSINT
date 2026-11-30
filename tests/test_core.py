@@ -404,6 +404,13 @@ def test_web(conn, tmp_path, monkeypatch):
     assert ex["claims"] and ex["replies"][0]["party"] == "АЛФА ТЕСТ"
     assert "служител в общината" not in str(ex["sources"])  # поверителният източник не излиза
     assert "Следа" in w.get("/cases").text
+    # чернова на материал: потвърденото е в текста, отвореното – само в „Непроверено“, плюс какво пречи
+    d = w.get(f"/cases/{lid}/draft").text
+    assert "Не е готово за публикуване" in d and "Общ управител" in d and "решение на КЗК" in d
+    body = d.split("Непроверено")[0]
+    assert "АЛФА ТЕСТ" in body and "служител в общината" not in d  # поверителният източник не излиза
+    md = w.get(f"/cases/{lid}/draft", params={"format": "md"}).text
+    assert md.startswith("# ") and "## Източници" in md
     # след първия потребител всичко изисква вход
     users.add(conn, "ana", "достатъчно-дълга-парола")
     assert w.get("/").status_code == 401

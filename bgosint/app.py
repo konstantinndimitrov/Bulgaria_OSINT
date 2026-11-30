@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import analysis, casework, db, declarations, graph, leads, match, nlp, ocr, report, tr_portal, users
+from . import analysis, casework, db, declarations, draft, graph, leads, match, nlp, ocr, report, tr_portal, users
 from .analysis import FLAG_NAMES
 
 HERE = Path(__file__).parent
@@ -510,6 +510,19 @@ def case_report(request: Request, cid: int, format: str = ""):
         ents, links, _ = graph.connect_all(c, ids) if len(ids) > 1 else (graph.entities(c, ids), [], [])
         rep = report.build(c, ids + [i for i in ents if i not in ids], links)
     return report_response(request, f"Казус: {case['title']}", rep, format, f"/cases/{cid}")
+
+
+@app.get("/cases/{cid}/draft")
+def case_draft(request: Request, cid: int, format: str = ""):
+    """Чернова на материал: текст само от документални факти и потвърдени твърдения, с бележки за източниците."""
+    with conn() as c:
+        d = draft.build(c, cid)
+    if not d:
+        raise HTTPException(404, "Няма такъв казус")
+    if format == "md":
+        return PlainTextResponse(draft.markdown(d), media_type="text/markdown; charset=utf-8",
+                                 headers={"Content-Disposition": f'attachment; filename="draft-{cid}.md"'})
+    return render(request, "draft.html", d=d, sections=draft.SECTIONS)
 
 
 @app.get("/path/report")

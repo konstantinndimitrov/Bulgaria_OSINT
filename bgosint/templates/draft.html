@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Чернова: {{ d.case.title }} · bulgaria_osint{% endblock %}
+{% block body %}
+<header class="profile">
+  <div><p class="crumbs"><a href="/cases/{{ d.case.id }}">← казус</a> · чернова на материал</p><h1>{{ d.case.title }}</h1></div>
+  <div class="actions">
+    <a class="btn ghost" href="{{ request.url.include_query_params(format='md') }}">⤓ Markdown</a>
+    <button class="ghost" onclick="window.print()">⎙ Печат / PDF</button>
+  </div>
+</header>
+
+{% if d.problems %}
+<section class="note warn">
+  <b>Не е готово за публикуване:</b>
+  <ul>{% for p in d.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+</section>
+{% else %}<p class="note ok">Всички твърдения са проверени и всички засегнати са потърсени за отговор.</p>{% endif %}
+
+<p class="muted small">Текстът е сглобен само от документални факти (ТР, поръчки, еврофондове, КПК, дарения) и от твърдения,
+  потвърдени в казуса. Числата в квадратни скоби сочат източника. Съвпаденията по име, роднинските връзки и автоматичните
+  сигнали не са в текста: те са долу, в „Непроверено“.</p>
+
+<article class="card draft">
+  {% for key, title in sections.items() %}
+    {% set part = d.body | selectattr('section', 'equalto', key) | list %}
+    {% if part %}
+      {% if title %}<h2>{{ title }}</h2>{% endif %}
+      {% if key == 'lede' %}<p class="lede">{% for b in part %}{{ b.text }}.{% if b.ref %}<sup><a href="#n{{ b.ref }}">[{{ b.ref }}]</a></sup>{% endif %} {% endfor %}</p>
+      {% else %}<ul>{% for b in part %}<li>{{ b.text }}.{% if b.ref %}<sup><a href="#n{{ b.ref }}">[{{ b.ref }}]</a></sup>{% endif %}</li>{% endfor %}</ul>{% endif %}
+    {% endif %}
+  {% endfor %}
+  {% if d.checked %}<h2>Проверено от редакцията</h2>
+  <ul>{% for c in d.checked %}<li>{{ c.text }} <span class="muted small">(как: {{ c.how }}{% if c.when %}, {{ c.when[:10] }}{% endif %})</span>{% if c.ref %}<sup><a href="#n{{ c.ref }}">[{{ c.ref }}]</a></sup>{% endif %}</li>{% endfor %}</ul>{% endif %}
+  {% if d.answers %}<h2>Позиция на засегнатите</h2>
+  <ul>{% for a in d.answers %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+  {% if not d.body and not d.checked %}<p class="muted">Няма документални факти: добавете фирми и лица в казуса.</p>{% endif %}
+</article>
+
+{% if d.unverified or d.questions %}
+<section class="card">
+  <h2>⚠ Непроверено: не за публикуване</h2>
+  <ul class="plain">
+    {% for u in d.unverified %}<li class="warning">{{ u }}</li>{% endfor %}
+    {% for q in d.questions %}<li class="warning">Въпрос за проверка и право на отговор: {{ q }}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Източници</h2>
+  <ol class="small">{% for s, u in d.notes %}<li id="n{{ loop.index }}">{{ s }}{% if u %} · <a href="{{ u }}" target="_blank" rel="noopener">{{ u | truncate(70) }}</a>{% endif %}</li>{% endfor %}</ol>
+</section>
+{% endblock %}

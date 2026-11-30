@@ -5,7 +5,8 @@
   <div><p class="crumbs"><a href="/cases">Казуси</a> / #{{ case.id }} · създаден {{ case.created[:10] }} · <b>{{ STATUSES.get(case.status or 'lead') }}</b></p>
     <h1>{{ case.title }}</h1>{% if case.description %}<p>{{ case.description }}</p>{% endif %}</div>
   <div class="actions">
-    <a class="btn" href="/cases/{{ case.id }}/report">📄 Доклад с хронология</a>
+    <a class="btn" href="/cases/{{ case.id }}/draft">✍ Чернова на материал</a>
+    <a class="btn ghost" href="/cases/{{ case.id }}/report">📄 Доклад с хронология</a>
     <a class="btn ghost" href="/cases/{{ case.id }}/export.json">⤓ Експорт JSON</a>
     <a class="btn ghost" href="/cases/{{ case.id }}/export.graphml" title="За Gephi, Neo4j, yEd">⤓ GraphML</a>
     <button class="ghost" onclick="window.print()">⎙ Печат</button>
