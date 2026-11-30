@@ -13,4 +13,5 @@
     <td class="num">{{ r.companies or '' }}</td></tr>
   {% endfor %}
 </table>
+{{ m.pager(request.url, page, more) }}
 {% endblock %}

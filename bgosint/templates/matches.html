@@ -23,6 +23,7 @@
     <td>{{ m.decide(r.src, r.dst, r.status) }}</td></tr>
   {% else %}<tr><td colspan="5" class="muted">Няма съвпадения по тези критерии.</td></tr>{% endfor %}
 </table>
+{{ m.pager(request.url, page, more) }}
 {% if rejected %}
 <h2>Отхвърлени (няма да се създадат отново)</h2>
 <table class="tbl">{% for d in rejected %}<tr><td>{{ d.sname or d.ext_id }} ≠ {{ d.tname or d.tr_id }}</td><td class="mono muted small">{{ d.decided }}</td>

@@ -261,3 +261,4 @@ a.chip:hover { border-color: var(--accent); text-decoration: none; }
 .claim.refuted .txt { text-decoration: line-through; color: var(--muted); }
 .reply.expired { color: var(--muted); } .reply.pending .state { color: var(--warn); } .reply.answered .state { color: var(--accent); }
 @media (max-width: 600px) { .claim { grid-template-columns: 1fr; } .claim form { grid-column: 1; } }
+.graph-levels { flex-wrap: wrap; margin: 0 0 8px; } .graph-levels button { padding: 3px 9px; }

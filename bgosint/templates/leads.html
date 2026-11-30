@@ -9,4 +9,5 @@
   <a class="chip {{ 'sel' if dismissed }}" href="/leads?{{ 'story=' ~ story if story }}{{ '' if dismissed else ('&' if story) ~ 'dismissed=1' }}">{{ '✓ ' if dismissed }}покажи отхвърлените</a>
 </p>
 <div class="leads">{% for l in leads %}{{ m.lead_card(l) }}{% else %}{% if dismissed %}<p class="muted">Няма отхвърлени следи.</p>{% else %}<p class="muted">Няма следи. Те се сглобяват от флаговете и търсят обществени пари и политически връзки: нужни са импортирани поръчки (TED/ЦАИС), еврофондове, дарения и ПЕП, след което флаговете се преизчисляват.</p>{% endif %}{% endfor %}</div>
+{{ m.pager(request.url, page, more) }}
 {% endblock %}

@@ -72,3 +72,11 @@
     <form method="post" action="/leads/dismiss" class="lead-dismiss"><input type="hidden" name="key" value="{{ l.key }}"><input name="reason" required maxlength="300" placeholder="защо е безинтересна"><button class="ghost">✕ Отхвърли</button></form>{% endif %}</footer>
 </article>
 {%- endmacro %}
+
+{% macro pager(url, page, more) -%}
+{% if page > 1 or more %}<p class="pager">
+  {% if page > 1 %}<a href="{{ url.include_query_params(page=page - 1) }}">← назад</a>{% endif %}
+  <span class="muted">страница {{ page }}</span>
+  {% if more %}<a href="{{ url.include_query_params(page=page + 1) }}">напред →</a>{% endif %}
+</p>{% endif %}
+{%- endmacro %}

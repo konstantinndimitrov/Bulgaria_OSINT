@@ -377,6 +377,10 @@ def test_web(conn, tmp_path, monkeypatch):
         assert w.get(url).status_code == 200, url
     assert "<graphml" in w.get("/export/c:111111111.graphml").text
     assert "Живот на фирмата" in w.get("/e/c:111111111").text
+    life = w.get("/life/c:111111111").text
+    assert "събития" in life and "<li><time>" in life
+    for url in ["/flags?page=2", "/peps?page=2", "/declarations?page=2", "/matches?page=2", "/leads?page=2"]:
+        assert w.get(url).status_code == 200, url
     assert conn.execute("SELECT count(*) FROM audit WHERE target='/match/decide'").fetchone()[0] >= 1
     assert "ГАМА ПРОЕКТ" in w.get("/eufunds").text
     # следи → казус като работно място
@@ -414,7 +418,7 @@ def test_web(conn, tmp_path, monkeypatch):
     assert w.get("/api/entity/c:111111111").json()["flags"] == []
     g = w.get("/api/graph/p:hashB", params={"groups": "match,own,mgmt"}).json()["elements"]
     assert all(e["data"].get("group") not in ("match", "family") and not e["data"].get("score") for e in g)
-    for url in ["/search?q=ivan", "/contracts?flagged=1", "/buyers", "/eufunds", "/sources"]:
+    for url in ["/search?q=ivan", "/contracts?flagged=1", "/buyers", "/eufunds", "/sources", "/life/c:111111111"]:
         r = w.get(url)
         assert r.status_code == 200 and "⚑" not in r.text, url
     assert "Флагове" in w.get("/e/c:111111111", auth=("ana", "достатъчно-дълга-парола")).text

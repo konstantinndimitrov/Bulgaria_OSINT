@@ -15,4 +15,5 @@
     <td class="small">{{ r.role }}<div class="muted">{{ r.note }}</div></td><td class="num">{{ r.contracts or '' }}</td></tr>
   {% else %}<tr><td colspan="5" class="muted">Няма данни. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
 </table>
+{{ m.pager(request.url, page, more) }}
 {% endblock %}

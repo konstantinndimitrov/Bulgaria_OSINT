@@ -58,6 +58,7 @@ function draw(container, elements) {
   const st = style();
   // голям граф: прави връзки без надписи (надписът е при клик) и без прерисуване на връзките при местене
   if (big) st.push({ selector: "edge", style: { "curve-style": "haystack", label: "", "target-arrow-shape": "none", width: 1 } });
+  st.push({ selector: "node[more > 0]", style: { "border-width": 2, "border-style": "dashed", "border-color": css("--accent") } });
   const cy = cytoscape({ container, elements, style: st, minZoom: 0.02, maxZoom: 2.5, wheelSensitivity: 0.25,
     hideEdgesOnViewport: big, textureOnViewport: big, pixelRatio: big ? 1 : "auto" });
   layout(cy);
@@ -162,9 +163,55 @@ function wireTools() {
   });
 }
 
+// ---------- голям граф на нива ----------
+// Ядро = 10-те най-свързани обекта; ниво N = на N стъпки от ядрото. Показват се толкова нива, колкото се събират
+// в BIG обекта, а останалите се добавят с бутон. Нищо не се маха: „Всички“ показва целия граф.
+function levelsOf(elements) {
+  const adj = new Map(elements.filter((e) => !e.data.source).map((n) => [n.data.id, []]));
+  elements.forEach((e) => { if (e.data.source && adj.has(e.data.source) && adj.has(e.data.target)) {
+    adj.get(e.data.source).push(e.data.target); adj.get(e.data.target).push(e.data.source); } });
+  const core = [...adj.keys()].sort((a, b) => adj.get(b).length - adj.get(a).length).slice(0, 10);
+  const lvl = new Map(core.map((id) => [id, 0]));
+  for (let front = core; front.length;) {
+    const next = [];
+    front.forEach((id) => adj.get(id).forEach((n) => { if (!lvl.has(n)) { lvl.set(n, lvl.get(id) + 1); next.push(n); } }));
+    front = next;
+  }
+  const last = Math.max(0, ...lvl.values()) + 1;
+  adj.forEach((_, id) => { if (!lvl.has(id)) lvl.set(id, last); });  // несвързани с ядрото – последно ниво
+  return { lvl, adj, last };
+}
+
+function drawLevels(box, elements) {
+  const { lvl, adj, last } = levelsOf(elements);
+  const upTo = (L) => [...lvl.values()].filter((v) => v <= L).length;
+  let start = 0;
+  while (start < last && upTo(start + 1) <= 500) start++;  // начален изглед до ~500 обекта
+  const bar = document.createElement("div");
+  bar.className = "ctl graph-levels";
+  (box.closest(".graph-wrap") || box).before(bar);
+  const show = (L) => {
+    const keep = (id) => lvl.get(id) <= L;
+    const els = elements.filter((e) => (e.data.source ? keep(e.data.source) && keep(e.data.target) : keep(e.data.id)))
+      .map((e) => (e.data.source ? e : { ...e, data: { ...e.data, more: adj.get(e.data.id).filter((n) => !keep(n)).length } }));
+    if (state.cy) state.cy.destroy();
+    state.cy = draw(box, els);
+    bar.innerHTML = `<span>Ниво:</span>` + Array.from({ length: last + 1 }, (_, i) => i)
+      .filter((i) => i === last || upTo(i) < upTo(i + 1))
+      .map((i) => `<button class="${i === L ? "" : "ghost"}" data-l="${i}">${i === last ? "всички" : i + 1} <small>${upTo(i)}</small></button>`).join("")
+      + `<span class="muted small">Пунктирна рамка = има още връзки на следващото ниво.</span>`;
+    bar.querySelectorAll("button").forEach((b) => (b.onclick = () => show(+b.dataset.l)));
+  };
+  show(start);
+}
+
 // ---------- инициализация ----------
 const box = $("#graph"), data = $("#graph-data");
-if (box && data) addEventListener("load", () => { state.cy = draw(box, JSON.parse(data.textContent)); });
+if (box && data) addEventListener("load", () => {
+  const els = JSON.parse(data.textContent);
+  if (els.filter((e) => !e.data.source).length > BIG) drawLevels(box, els);
+  else state.cy = draw(box, els);
+});
 else if (box && box.dataset.id) profileGraph(box);
 wireTools();
 
@@ -175,7 +222,19 @@ document.querySelectorAll(".tabs a").forEach((a) => a.addEventListener("click", 
   a.classList.add("on");
   $(a.getAttribute("href")).classList.add("on");
   if (a.getAttribute("href") === "#graph-tab") state.cy?.resize();
+  const sec = $(a.getAttribute("href"));
+  if (sec.dataset.src && !sec.dataset.loaded) { sec.dataset.loaded = 1; loadInto(sec, sec.dataset.src); }
 }));
+
+// табове, които се зареждат при отваряне, със страници вътре
+async function loadInto(sec, url) {
+  const body = $(".life-body", sec) || sec;
+  body.style.opacity = 0.5;
+  const r = await fetch(url);
+  body.innerHTML = r.ok ? await r.text() : `<p class="muted">Грешка при зареждане.</p>`;
+  body.style.opacity = 1;
+  body.querySelectorAll(".pager a").forEach((p) => (p.onclick = (e) => { e.preventDefault(); loadInto(sec, p.href); sec.scrollIntoView(); }));
+}
 
 // път: чекбоксовете за видове връзки пълнят скритото поле
 const grpField = $("input[name=groups]");

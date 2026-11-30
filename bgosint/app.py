@@ -43,12 +43,21 @@ def warm_up():
                     pass
         except OSError:
             pass
+        # после таблото и следите се смятат предварително и се опресняват, преди кешът да изтече
+        while True:
+            try:
+                with conn() as c:
+                    CACHE["dashboard"] = (time.time(), dashboard_data(c))
+                    CACHE[("leads", "")] = (time.time(), leads.generate(c, "", limit=60))
+            except Exception:  # noqa: BLE001 – празна или заключена база: следващият опит след 9 минути
+                pass
+            time.sleep(CACHE_TTL - 60)
     __import__("threading").Thread(target=read, daemon=True).start()
 
 
 # Публичен режим (BGOSINT_PUBLIC=1): без вход само тези страници, и без флагове, рискови оценки и ≈ съвпадения –
 # те са хипотези за проверка, не факти, и не се публикуват за конкретни хора.
-PUBLIC_PATHS = ("/search", "/e/", "/contracts", "/buyers", "/eufunds", "/sources", "/static/",
+PUBLIC_PATHS = ("/search", "/e/", "/life/", "/contracts", "/buyers", "/eufunds", "/sources", "/static/",
                 "/api/search", "/api/graph/", "/api/entity/")
 HIDDEN_GROUPS = {"match", "family"}
 ANON = contextvars.ContextVar("anon", default=False)
@@ -76,6 +85,15 @@ def cached(key, fn):
     value = fn()
     CACHE[key] = (time.time(), value)
     return value
+
+
+PAGE = 100  # редове на страница в дългите списъци
+
+
+def paged(c, sql, args, page, size=PAGE):
+    """Една страница от заявката и дали има следваща (взима се един ред повече)."""
+    rows = c.execute(f"{sql} LIMIT ? OFFSET ?", [*args, size + 1, (page - 1) * size]).fetchall()
+    return rows[:size], len(rows) > size
 
 
 def login_required():
@@ -198,11 +216,13 @@ def dashboard_data(c):
 
 
 @app.get("/leads", response_class=HTMLResponse)
-def leads_page(request: Request, story: str = "", dismissed: int = 0):
+def leads_page(request: Request, story: str = "", dismissed: int = 0, page: int = Query(1, ge=1)):
     story = story if story in leads.BY_KEY else ""
     with conn() as c:
         items = leads.dismissed(c, story) if dismissed else cached(("leads", story), lambda: leads.generate(c, story, limit=60))
-    return render(request, "leads.html", leads=items, story=story, dismissed=dismissed)
+    size = 20
+    return render(request, "leads.html", leads=items[(page - 1) * size:page * size], story=story, dismissed=dismissed,
+                  page=page, more=len(items) > page * size)
 
 
 @app.post("/leads/dismiss")
@@ -284,8 +304,6 @@ def entity(request: Request, eid: str):
         ctx["positions"] = c.execute("""SELECT p.*, e.name FROM positions p JOIN entities e ON e.id = p.entity_id
                                         WHERE p.entity_id = ? OR p.entity_id IN (SELECT src FROM links WHERE dst = ?
                                         AND role LIKE '≈%' AND confidence >= 60) ORDER BY p.start""", (eid, eid)).fetchall()
-        neighbours = {r["src"] for r in rows} | {r["dst"] for r in rows} | {eid}
-        ctx["life"] = report.build(c, [eid] + sorted(neighbours - {eid}), rows)["facts"] if e["kind"] == "company" else []
     if request.state.anon:
         ctx.update(flags=[], ring=None, broker=None, cases=[], in_cases=[],
                    rows=[r for r in ctx["rows"] if not r["role"].startswith("≈")],
@@ -295,6 +313,26 @@ def entity(request: Request, eid: str):
     ctx["eu_total"] = sum(p["eu_budget"] or 0 for p in ctx["eu"])
     ctx["bought_total"] = sum(s["v"] or 0 for s in ctx["suppliers"])
     return render(request, "entity.html", **ctx)
+
+
+@app.get("/life/{eid:path}", response_class=HTMLResponse)
+def life_page(request: Request, eid: str, page: int = Query(1, ge=1)):
+    """„Живот на фирмата“: зарежда се чак при отваряне на таба, по 50 събития на страница."""
+    anon = request.state.anon
+
+    def build():
+        with conn() as c:
+            rows = c.execute("""SELECT l.*, s.name src_name, t.name dst_name FROM links l
+                                JOIN entities s ON s.id = l.src JOIN entities t ON t.id = l.dst
+                                WHERE l.src = ? OR l.dst = ?""", (eid, eid)).fetchall()
+            if anon:
+                rows = [r for r in rows if not r["role"].startswith("≈")]
+            others = sorted(({r["src"] for r in rows} | {r["dst"] for r in rows}) - {eid})
+            return [f for f in report.build(c, [eid] + others, rows)["facts"] if f["kind"] == "fact"]
+    facts = cached(("life", eid, anon), build)
+    size = 50
+    return render(request, "life.html", facts=facts[(page - 1) * size:page * size], page=page, total=len(facts),
+                  more=len(facts) > page * size)
 
 
 # ---------- карта, медии, санкции, декларации, експорт ----------
@@ -348,17 +386,17 @@ def sanctions_page(request: Request):
 
 
 @app.get("/declarations", response_class=HTMLResponse)
-def declarations_page(request: Request, q: str = ""):
+def declarations_page(request: Request, q: str = "", page: int = Query(1, ge=1)):
     with conn() as c:
-        rows = c.execute("""SELECT l.src, h.name holder, l.dst, co.name company, co.kind, l.role, l.note, l.source,
+        rows, more = paged(c, """SELECT l.src, h.name holder, l.dst, co.name company, co.kind, l.role, l.note, l.source,
                               (SELECT group_concat(DISTINCT detail) FROM tags t WHERE t.entity_id = l.src AND t.tag = 'ПЕП') pos,
                               (SELECT name FROM entities WHERE id = (SELECT dst FROM links r WHERE r.src = l.src
                                AND r.role = 'декларира участие на' LIMIT 1)) official,
                               (SELECT count(*) FROM contracts WHERE winner_id = l.dst) contracts
                             FROM links l JOIN entities h ON h.id = l.src JOIN entities co ON co.id = l.dst
                             WHERE l.role LIKE '%(КПК)' AND (h.name_norm LIKE ? OR co.name_norm LIKE ?)
-                            ORDER BY contracts DESC, h.name LIMIT 1000""", (f"%{db.norm(q)}%",) * 2).fetchall()
-    return render(request, "declarations.html", rows=rows, q=q)
+                            ORDER BY contracts DESC, h.name""", [f"%{db.norm(q)}%"] * 2, page)
+    return render(request, "declarations.html", rows=rows, q=q, page=page, more=more)
 
 
 def graphml(ents, edges):
@@ -413,7 +451,7 @@ def recompute_flags():
 
 
 @app.get("/matches", response_class=HTMLResponse)
-def matches_page(request: Request, status: str = "", q: str = "", max_conf: int = 100):
+def matches_page(request: Request, status: str = "", q: str = "", max_conf: int = 100, page: int = Query(1, ge=1)):
     sql = """SELECT l.src, l.dst, l.role, l.confidence, l.source, l.note, s.name sname, s.kind skind, t.name tname, t.kind tkind,
                d.status, (SELECT group_concat(DISTINCT tag) FROM tags g WHERE g.entity_id = l.src) tags,
                (SELECT count(*) FROM links x WHERE x.src = l.dst AND x.role NOT LIKE '≈%') roles
@@ -430,11 +468,12 @@ def matches_page(request: Request, status: str = "", q: str = "", max_conf: int 
         sql += " AND (s.name_norm LIKE ? OR t.name_norm LIKE ?)"
         args += [f"%{db.norm(q)}%"] * 2
     with conn() as c:
-        rows = c.execute(sql + " ORDER BY tags IS NULL, roles DESC, l.confidence LIMIT 300", args).fetchall()
+        rows, more = paged(c, sql + " ORDER BY tags IS NULL, roles DESC, l.confidence", args, page)
         rejected = c.execute("""SELECT d.*, s.name sname, t.name tname FROM match_decisions d
                                 LEFT JOIN entities s ON s.id = d.ext_id LEFT JOIN entities t ON t.id = d.tr_id
                                 WHERE d.status = 'rejected' ORDER BY d.decided DESC LIMIT 100""").fetchall()
-    return render(request, "matches.html", rows=rows, rejected=rejected, status=status, q=q, max_conf=max_conf)
+    return render(request, "matches.html", rows=rows, rejected=rejected, status=status, q=q, max_conf=max_conf,
+                  page=page, more=more)
 
 
 # ---------- възложители ----------
@@ -521,7 +560,7 @@ def path_page(request: Request, a: str = "", b: str = "", date: str = "", groups
 
 
 @app.get("/flags", response_class=HTMLResponse)
-def flags_page(request: Request, code: str = ""):
+def flags_page(request: Request, code: str = "", page: int = Query(1, ge=1)):
     with conn() as c:
         counts = c.execute("SELECT code, count(*) n FROM flags GROUP BY code ORDER BY n DESC").fetchall()
         sql = """SELECT e.id, e.name, e.kind, sum(f.weight) score, group_concat(f.code, ',') codes,
@@ -530,8 +569,8 @@ def flags_page(request: Request, code: str = ""):
         if code:
             sql += " WHERE f.entity_id IN (SELECT entity_id FROM flags WHERE code=?)"
             args.append(code)
-        rows = c.execute(sql + " GROUP BY e.id ORDER BY score DESC LIMIT 500", args).fetchall()
-    return render(request, "flags.html", counts=counts, rows=rows, code=code)
+        rows, more = cached(("flags", code, page), lambda: paged(c, sql + " GROUP BY e.id ORDER BY score DESC", args, page))
+    return render(request, "flags.html", counts=counts, rows=rows, code=code, page=page, more=more)
 
 
 @app.get("/rings", response_class=HTMLResponse)
@@ -646,16 +685,16 @@ def eufunds_page(request: Request, q: str = "", flagged: bool = False, period: s
 
 
 @app.get("/peps", response_class=HTMLResponse)
-def peps_page(request: Request, q: str = ""):
+def peps_page(request: Request, q: str = "", page: int = Query(1, ge=1)):
     with conn() as c:
-        rows = c.execute("""SELECT e.id, e.name, t.tag, t.detail,
+        rows, more = paged(c, """SELECT e.id, e.name, t.tag, t.detail,
                               (SELECT group_concat(m.dst) FROM links m WHERE m.src = e.id AND m.role LIKE '≈%') matches,
                               (SELECT count(DISTINCT l.dst) FROM links m JOIN links l ON l.src = m.dst AND l.until IS NULL
                                WHERE m.src = e.id AND m.role LIKE '≈%') companies
                             FROM tags t JOIN entities e ON e.id = t.entity_id
                             WHERE t.tag IN ('ПЕП', 'списък за финансиране на тероризма') AND e.name_norm LIKE ?
-                            ORDER BY companies DESC, e.name LIMIT 1000""", (f"%{db.norm(q)}%",)).fetchall()
-    return render(request, "peps.html", rows=rows, q=q)
+                            ORDER BY companies DESC, e.name""", [f"%{db.norm(q)}%"], page)
+    return render(request, "peps.html", rows=rows, q=q, page=page, more=more)
 
 
 @app.get("/offshore", response_class=HTMLResponse)

@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS contracts(
 );
 CREATE INDEX IF NOT EXISTS contracts_winner ON contracts(winner_id);
 CREATE INDEX IF NOT EXISTS contracts_buyer ON contracts(buyer_id);
+CREATE INDEX IF NOT EXISTS contracts_notice ON contracts(notice);
 CREATE TABLE IF NOT EXISTS donations(
   id TEXT PRIMARY KEY, election_id INTEGER, election TEXT, donor_id TEXT, donor_name TEXT, party_id TEXT, party TEXT,
   date TEXT, amount REAL, value REAL, type TEXT

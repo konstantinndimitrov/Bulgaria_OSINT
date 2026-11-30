@@ -47,7 +47,7 @@
 <nav class="tabs" role="tablist">
   <a href="#graph-tab" class="on">Граф</a>
   <a href="#links-tab">Връзки <small>{{ rows | length }}</small></a>
-  {% if life %}<a href="#life-tab">Живот на фирмата <small>{{ life | length }}</small></a>{% endif %}
+  {% if e.kind == 'company' %}<a href="#life-tab">Живот на фирмата</a>{% endif %}
   <a href="#time-tab">Промени в ТР <small>{{ events | length }}</small></a>
   {% if won or bought %}<a href="#contracts-tab">Поръчки <small>{{ won | length + bought | length }}</small></a>{% endif %}
   {% if bids %}<a href="#bids-tab">Участия <small>{{ bids | length }}</small></a>{% endif %}
@@ -84,15 +84,10 @@
   </table>
 </section>
 
-{% if life %}
-<section id="life-tab" class="tab">
+{% if e.kind == 'company' %}
+<section id="life-tab" class="tab" data-src="/life/{{ e.id | urlencode }}">
   <p class="muted">Всичко за фирмата на една времева линия: вписвания и заличавания, поръчки, еврофондове, дарения. Всеки ред е с източник.</p>
-  <ol class="report">
-    {% for f in life if f.kind == 'fact' %}
-    <li><time>{{ f.date or 'без дата' }}</time><p>{{ f.text }}
-      <span class="src">{% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.source }}</a>{% else %}{{ f.source }}{% endif %}</span></p></li>
-    {% endfor %}
-  </ol>
+  <div class="life-body"><p class="muted">зарежда…</p></div>
 </section>
 {% endif %}
 
@@ -171,5 +166,5 @@
 <script src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
-<script src="/static/graph.js?v=8"></script>
+<script src="/static/graph.js?v=10"></script>
 {% endblock %}
