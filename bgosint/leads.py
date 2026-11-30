@@ -11,6 +11,14 @@ from .report import money
 
 # (ключ, заглавие, флагове – поне един, трябват ли обществени пари, изречение)
 STORIES = [
+    ("conflict", "Длъжностно лице и поръчки от собствената му институция", {"own_institution"}, True,
+     "{subj} получава {amount} от {kind}, а длъжностно лице с деклариран дял в нея работи във възложителя: {why}."),
+    ("parking", "Собственост, „паркирана“ при роднина", {"parked_ownership"}, True,
+     "{subj} получава {amount} от {kind}, докато дялът е временно у човек със същата фамилия: {why}."),
+    ("kickback", "Дарение за партията на кмета, после поръчки от общината", {"donation_to_ruling"}, True,
+     "{subj} получава {amount} от {kind}, а свързан дарител е финансирал партията на кмета на общината-възложител: {why}."),
+    ("splitting", "Поръчки, разбити под прага по ЗОП", {"split_threshold"}, True,
+     "{subj} получава {amount} от {kind} чрез поредица поръчки малко под законовия праг: {why}."),
     ("politics_money", "Политика и обществени пари",
      {"pep", "declared", "revolving_door", "pep_family", "donor", "donor_money", "pep_money", "local_politician"}, True,
      "{subj} получава {amount} от {kind} и има връзка с политиката: {why}."),

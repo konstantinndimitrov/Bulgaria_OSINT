@@ -5,7 +5,7 @@ from collections import defaultdict
 
 import networkx as nx
 
-from . import db, family, procurement
+from . import db, family, procurement, schemes
 from .family import PARENT_ROLE, SIBLING_ROLE
 from .ingest_tr import OWNER_ROLES
 from .match import MATCH_ROLE
@@ -54,6 +54,10 @@ FLAG_NAMES = {
     "concentration": "Доминира поръчките на възложител",
     "single_bid_pair": "Повтарящи се поръчки с една оферта от един възложител",
     "donation_then_contract": "Поръчка до година след дарение",
+    "own_institution": "Длъжностно лице с дял във фирма, която печели от неговата институция",
+    "parked_ownership": "Дял, „паркиран“ при човек със същата фамилия и върнат",
+    "split_threshold": "Поръчки, разбити малко под прага по ЗОП",
+    "donation_to_ruling": "Дарение за партията на кмета на общината-възложител",
     "sanctioned": "Санкционен списък (ЕС, САЩ, Великобритания, ООН)",
     "declared": "Декларирано участие на длъжностно лице (КПК)",
     "revolving_door": "Въртяща се врата: политик и бизнес",
@@ -350,10 +354,18 @@ def procurement_flags(conn):
     collapse_flags(conn)
 
 
+def scheme_flags(conn):
+    """Сигнали за схеми (schemes.py): след поръчките, защото ползват същите данни."""
+    schemes.run(conn, lambda eid, code, detail, w: conn.execute("INSERT INTO flags VALUES(?, ?, ?, ?)",
+                                                                (eid, code, detail, w)))
+    collapse_flags(conn)
+
+
 def refresh_flags(conn):
     """След решение на журналист: само флаговете, без обръчите (по-бързо)."""
     compute_flags(conn)
     procurement_flags(conn)
+    scheme_flags(conn)
 
 
 def run(conn):
@@ -361,4 +373,5 @@ def run(conn):
     compute_flags(conn)
     g, rings = compute_rings(conn)
     procurement_flags(conn)
+    scheme_flags(conn)
     compute_brokers(conn, g, rings)

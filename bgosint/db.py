@@ -64,6 +64,7 @@ CREATE INDEX IF NOT EXISTS tenders_bidder ON tenders(bidder_id);
 CREATE TABLE IF NOT EXISTS match_decisions(
   ext_id TEXT, tr_id TEXT, status TEXT NOT NULL, decided TEXT, note TEXT, PRIMARY KEY(ext_id, tr_id)
 );
+CREATE TABLE IF NOT EXISTS mayors(oik TEXT PRIMARY KEY, municipality TEXT, party TEXT, name TEXT, round INTEGER);
 CREATE TABLE IF NOT EXISTS positions(entity_id TEXT, post TEXT, start TEXT, end TEXT, source TEXT,
   PRIMARY KEY(entity_id, post, start));
 CREATE TABLE IF NOT EXISTS audit(at TEXT, user TEXT, action TEXT, target TEXT, detail TEXT);

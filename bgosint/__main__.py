@@ -98,6 +98,7 @@ def main(argv=None):
         subsidies.run(conn, d("dfz"))
     if (full and c != "daily") or c == "cik":
         cik.run(conn, d("cik", "mi2023.zip") if a.no_download else cik.download(d("cik")))
+        cik.mayors(conn, d("cik", "mi2023.zip"), d("cik", "mi2023-tur2.zip"))
     if (full and c != "daily") or c == "parliament":
         if not a.no_download:
             parliament.download(d("parliament"))

@@ -525,3 +525,35 @@ def test_backup_keeps_last_three(conn, tmp_path):
     assert len(list(folder.iterdir())) == 3
     import sqlite3
     assert sqlite3.connect(dest).execute("SELECT count(*) FROM entities").fetchone()[0] > 0
+
+
+def test_schemes(conn):
+    from bgosint import schemes
+    ins = lambda sql, *rows: [conn.execute(sql, r) for r in rows]  # noqa: E731
+    contract = "INSERT INTO contracts(id, notice, buyer_id, buyer_name, winner_id, winner_name, value, date, bids) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    # 1) длъжностно лице с дял във фирма, която печели от неговата институция
+    db.upsert_entity(conn, "kpk:тест чиновник", "person", "Тест Иванов Чиновник", "КПК")
+    conn.execute("INSERT INTO tags VALUES('kpk:тест чиновник', 'ПЕП', 'Директор на дирекция, Агенция за тестови пътища (2025)', 'КПК')")
+    conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES('kpk:тест чиновник', 'c:111111111', 'декларирани дялове (КПК)', '2025-12-31', 'КПК')")
+    ins(contract, ("t1", "n1", "b:at", "АГЕНЦИЯ ЗА ТЕСТОВИ ПЪТИЩА", "c:111111111", "АЛФА", 50000, "2025-03-01", 1))
+    # 2) дял, паркиран при човек със същата фамилия и върнат; поръчка междувременно
+    ins("INSERT INTO events VALUES(?, ?, 'add', ?, 'ТР')",
+        ("c:222222222", "2021-05-31", "прехвърлен дял: СТЕФАН ПЕТРОВ ТЕСТЕВ → ПЕТЪР СТЕФАНОВ ТЕСТЕВ (дял 100)"),
+        ("c:222222222", "2025-01-13", "прехвърлен дял: ПЕТЪР СТЕФАНОВ ТЕСТЕВ → СТЕФАН ПЕТРОВ ТЕСТЕВ (дял 100)"))
+    ins(contract, ("t2", "n2", "b:x", "ОБЩИНА ТЕСТОВО", "c:222222222", "БЕТА", 90000, "2022-06-01", 1))
+    # 3) три отделни поръчки за година, всяка малко под прага от 70 000 лв.
+    ins(contract, *[(f"t3{i}", f"s{i}", "b:split", "БОЛНИЦА ТЕСТ", "c:333333333", "ГАМА", 34500, f"2024-0{i + 1}-10", 1) for i in range(3)])
+    # 4) дарение за партията на кмета, после поръчка от общината
+    conn.execute("INSERT INTO mayors VALUES('9999', 'Тестово', 'ПП ТЕСТОВА ПАРТИЯ', 'КМЕТ ТЕСТОВ', 1)")
+    conn.execute("INSERT INTO donations VALUES('d1', 1, 'Избори', 'don:фирма', 'ДЕЛТА', 'party:т', 'ТЕСТОВА ПАРТИЯ', '2023-06-01', 1000, 0, 'Парично')")
+    conn.execute("INSERT INTO links(src, dst, role, since, confidence, source) VALUES('don:фирма', 'c:444444444', '≈ възможно същото лице', '', 90, 'тест')")
+    ins(contract, ("t4", "n4", "b:x", "ОБЩИНА ТЕСТОВО", "c:444444444", "ДЕЛТА", 80000, "2024-02-01", 2))
+    found = []
+    schemes.run(conn, lambda eid, code, detail, w: found.append((eid, code, detail)))
+    codes = {(e, c) for e, c, _ in found}
+    assert ("c:111111111", "own_institution") in codes
+    assert ("c:222222222", "parked_ownership") in codes
+    assert ("c:333333333", "split_threshold") in codes
+    assert ("c:444444444", "donation_to_ruling") in codes
+    assert not any(c == "split_threshold" and e != "c:333333333" for e, c, _ in found)
+    assert schemes.municipality_of("СТОЛИЧНА ОБЩИНА") == "столична" and schemes.surname("Мария Тестева") == schemes.surname("Иван Тестев")
