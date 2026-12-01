@@ -374,3 +374,67 @@ img, svg, canvas, video { max-width: 100%; }
   .ctl input[type=range] { width: 120px; }
   pre, .cmd, .doc-text { overflow-x: auto; max-width: 100%; }
 }
+
+/* графики на профила (charts.js) */
+.viz { margin: 0 0 18px; padding: 10px 16px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; position: relative; }
+.viz h2 { margin-top: 4px; align-items: center; }
+.viz svg { width: 100%; display: block; font-family: var(--mono); overflow: visible; }
+.viz-tip { position: absolute; z-index: 5; pointer-events: none; max-width: 340px; padding: 8px 11px; font-size: 12.5px; line-height: 1.45;
+  background: color-mix(in srgb, var(--panel2) 94%, transparent); border: 1px solid var(--line2); border-radius: 6px;
+  box-shadow: 0 8px 28px #000a; backdrop-filter: blur(4px); }
+.viz-tip .tip-h { font-weight: 600; color: var(--text); margin-bottom: 2px; }
+.viz-tip .ok-t { color: var(--accent); }
+.viz-h { font: 600 10.5px var(--mono); fill: var(--muted); letter-spacing: 1.3px; }
+.viz-total { font: 600 15px var(--mono); fill: var(--text); }
+.viz-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.viz-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.viz-cap { margin: 8px 0 0; }
+.viz-replay { padding: 2px 9px; font: 500 12px var(--sans); text-transform: none; letter-spacing: 0; }
+.viz .pre { opacity: 0; }
+
+/* 1. потоци */
+.flow { transition: opacity .55s ease, transform .7s cubic-bezier(.2,.8,.2,1); transform-box: fill-box; }
+.flow.in { transform-origin: 100% 50%; }
+.flow.out { transform-origin: 0 50%; }
+.flow.pre { transform: scaleX(.05); }
+.flow-band { opacity: .34; transition: opacity .2s; mix-blend-mode: screen; }
+.flow:hover .flow-band { opacity: .75; }
+.flow.dim { opacity: .28; }
+.flow.dominant .flow-band { opacity: .55; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--warn) 60%, transparent)); }
+.flow.dominant .flow-name { fill: var(--warn); }
+.flow.other .flow-band { opacity: .16; }
+.flow-name { font: 500 12.5px var(--sans); fill: var(--text); }
+.flow-val { font-size: 11px; fill: var(--muted); }
+.flow-core rect { fill: var(--accent); filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.flow-core-name { font: 600 13px var(--mono); fill: var(--accent); }
+
+/* 2. праговете */
+.split .grid { stroke: var(--line); }
+.split .base { stroke: var(--line2); }
+.split .tick { font-size: 10.5px; fill: var(--muted); }
+.split .zone { fill: color-mix(in srgb, var(--warn) 9%, transparent); }
+.split .limit-line { stroke: var(--warn); stroke-width: 1.2; stroke-dasharray: 6 5; transition: stroke-dashoffset 1.2s ease; }
+.split .limit-label { font: 600 11.5px var(--mono); fill: var(--warn); }
+.split .dot circle { transition: transform .7s cubic-bezier(.3,1.4,.5,1), opacity .4s; }
+.split .dot.near circle:not(.halo) { stroke: var(--bg); stroke-width: 1.5; }
+.split .halo { opacity: .22; animation: halo 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.split .dot:hover circle:not(.halo) { stroke: var(--text); stroke-width: 2; }
+@keyframes halo { 50% { opacity: .05; transform: scale(1.6); } }
+
+/* 3. кой печели кога */
+.rotation .lane-line { stroke: var(--line); }
+.rotation .lane-name { font: 500 12.5px var(--sans); fill: var(--text); }
+.rotation .lane.me .lane-name { fill: var(--accent); font-weight: 600; }
+.rotation .lane-meta { font-size: 10.5px; fill: var(--muted); }
+.rotation .tick { font-size: 10.5px; fill: var(--muted); }
+.rotation .year-line { stroke: var(--line2); stroke-dasharray: 2 4; }
+.rotation .col { transition: opacity .25s; }
+.rotation .col-hit { fill: transparent; }
+.rotation .col:hover .col-hit { fill: color-mix(in srgb, var(--panel2) 80%, transparent); }
+.rotation .thread { stroke: var(--line2); stroke-width: 1.2; }
+.rotation circle.won { filter: drop-shadow(0 0 5px currentColor); }
+.rotation circle.lost { stroke-width: 1.6; }
+.rotation .strip { opacity: .9; }
+.rotation .playhead { stroke: var(--accent); stroke-width: 1.5; opacity: 0; transition: opacity .3s; }
+.rotation .playhead.on { opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .split .halo { animation: none; } .flow, .split .dot circle, .split .limit-line { transition: none; } }

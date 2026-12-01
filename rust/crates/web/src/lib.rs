@@ -8,6 +8,7 @@ mod entity;
 mod journalist;
 mod pages;
 mod req;
+mod viz;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -89,6 +90,7 @@ pub fn app(cfg: &Config) -> Result<Router> {
         .merge(journalist::routes())
         .merge(cases::routes())
         .merge(docs::routes())
+        .merge(viz::routes())
         .nest_service("/static", ServeDir::new(cfg.web_dir.join("static")))
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth::middleware))
         .layer(CompressionLayer::new()) // HTML и JSON се свиват 5–10 пъти

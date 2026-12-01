@@ -14,7 +14,7 @@ use crate::{db, AppError, State, Viewer};
 /// те са хипотези за проверка, не факти, и не се публикуват за конкретни хора.
 const PUBLIC_PATHS: &[&str] = &[
     "/search", "/e/", "/life/", "/tr/", "/contracts", "/buyers", "/eufunds", "/sources", "/static/",
-    "/api/search", "/api/graph/", "/api/entity/",
+    "/api/search", "/api/graph/", "/api/entity/", "/api/flows/",
 ];
 const MAX_FAILED: usize = 10;
 const FAILED_WINDOW: Duration = Duration::from_secs(15 * 60);

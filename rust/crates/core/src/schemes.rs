@@ -200,8 +200,13 @@ fn plus_year(d: &str) -> String {
     day(d).map_or(String::new(), |x| (x + Duration::days(365)).format("%Y-%m-%d").to_string())
 }
 
+/// Праговете по ЗОП в евро (закръглени до цент, като в Python).
+pub fn thresholds_eur() -> Vec<f64> {
+    THRESHOLDS_BGN.iter().map(|t| format!("{:.2}", t / BGN).parse().unwrap_or(0.0)).collect()
+}
+
 fn split_threshold(conn: &Connection) -> Result<()> {
-    let limits: Vec<f64> = THRESHOLDS_BGN.iter().map(|t| format!("{:.2}", t / BGN).parse().unwrap_or(0.0)).collect();
+    let limits = thresholds_eur();
     let mut pairs: Vec<((String, String, usize), Vec<Hit>)> = vec![];
     let mut pos: HashMap<(String, String, usize), usize> = HashMap::new();
     let mut every: HashMap<(String, String), Vec<(String, String)>> = HashMap::new();
