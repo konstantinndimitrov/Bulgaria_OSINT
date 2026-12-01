@@ -372,6 +372,9 @@ def test_isun_cik_subsidies(conn, tmp_path):
         z.writestr("ОС/local_candidates_29.10.2023.txt", CIK_CANDIDATES)
     cik.run(conn, tmp_path / "mi.zip")
     match.decide(conn, "cik:101:георги новов новов", "p:hashC", "confirmed", "документ от регистър: тест")
+    # избран е: подал е декларация пред КПК като съветник в същата община
+    db.upsert_entity(conn, "kpk:георги новов новов", "person", "Георги Новов Новов", "КПК")
+    conn.execute("INSERT INTO tags VALUES('kpk:георги новов новов', 'ПЕП', 'Общински съветник, Тест (2024)', 'КПК')")
     (tmp_path / "2025-Видин.csv").write_bytes(DFZ_CSV)
     subsidies.import_csv(conn, tmp_path / "2025-Видин.csv", 2025)
     analysis.run(conn)
@@ -777,3 +780,42 @@ def test_tr_timeline(conn):
     assert ids["2022"] == {"p:hashA"} and ids["2023"] == {"p:hashA", "p:hashB"} and ids["2025"] == {"p:hashB"}
     assert next(p for p in years["2025"] if p["id"] == "p:hashB")["group"] == "own"
     assert {(c["year"], c["kind"]) for c in changes if c["holder_id"] == "p:hashA"} == {("2024", "излиза")}  # 2022 е първата година: няма с какво да се сравни
+
+
+def test_pep_risk_and_private_buyers(conn):
+    """Кмет с деклариран дял печели пряко възлагане от своята община -> висок риск; съветник с открита процедура с 4
+    оферти -> без риск; частен бенефициент по ИСУН не е обществен възложител; неизбран кандидат тежи 1."""
+    from bgosint import analysis, risk
+    contract = """INSERT INTO contracts(id, notice, buyer_id, buyer_name, winner_id, winner_name, value, date, procedure, bids)
+                  VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+    for oid, name, post, cid in (("kpk:кмет тестов", "Кмет Тестов Тестов", "Кмет, Тестово (2024)", "c:555555555"),
+                                 ("kpk:съветник тестов", "Съветник Тестов Тестов", "Общински съветник, Тестово (2024)", "c:666666666")):
+        db.upsert_entity(conn, oid, "person", name, "КПК")
+        conn.execute("INSERT INTO tags VALUES(?, 'ПЕП', ?, 'КПК')", (oid, post))
+        conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES(?, ?, 'декларирани дялове (КПК)', '2024-12-31', 'КПК')", (oid, cid))
+    conn.execute(contract, ("r1", "u1", "c:000111222", "ОБЩИНА ТЕСТОВО", "c:555555555", "А", 500000, "2024-05-01",
+                            "Договаряне без предварително обявление", 1))
+    conn.execute(contract, ("r2", "u2", "c:000111222", "ОБЩИНА ТЕСТОВО", "c:666666666", "Б", 100000, "2024-05-01", "Открита процедура", 4))
+    db.upsert_entity(conn, "c:777777777", "company", "ЧАСТЕН БЕНЕФИЦИЕНТ", "ТР")
+    conn.execute("UPDATE entities SET legal_form = 'ООД' WHERE id = 'c:777777777'")
+    conn.execute(contract, ("isun:1", None, "c:777777777", "ЧАСТЕН БЕНЕФИЦИЕНТ", "c:555555555", "А", 90000, "2024-06-01", "", 1))
+    analysis.private_buyers(conn)
+    assert conn.execute("SELECT count(*) FROM public_contracts WHERE id = 'isun:1'").fetchone()[0] == 0
+    found = []
+    risk.run(conn, lambda eid, code, detail, w: found.append((eid, code, detail, w)))
+    assert [(e, w) for e, c, _, w in found] == [("c:555555555", 6)], found
+    assert "без обявление" in found[0][2] and "една оферта" in found[0][2]
+    assert conn.execute("SELECT count(*) FROM pep_risk WHERE company = 'c:666666666'").fetchone()[0] == 0
+    # кандидат на местни избори: избран (има декларация в КПК) срещу неизбран
+    for cid, name, firm in (("cik:1:кмет тестов тестов", "КМЕТ ТЕСТОВ ТЕСТОВ", "c:888888888"),
+                            ("cik:1:губещ тестов тестов", "ГУБЕЩ ТЕСТОВ ТЕСТОВ", "c:999999999")):
+        db.upsert_entity(conn, cid, "person", name, "ЦИК")
+        conn.execute("UPDATE entities SET address = 'община Тестово' WHERE id = ?", (cid,))
+        conn.execute("INSERT INTO tags VALUES(?, 'кандидат (местни избори)', 'кандидат за общински съветник', 'ЦИК')", (cid,))
+        p = "p:" + cid
+        conn.execute("INSERT INTO links(src, dst, role, since, confidence, source) VALUES(?, ?, '≈ възможно същото лице', '', 95, 'т')", (cid, p))
+        conn.execute("INSERT INTO match_decisions VALUES(?, ?, 'confirmed', '2024-01-01', 'тест')", (cid, p))
+        conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES(?, ?, 'управител', '2020-01-01', 'ТР')", (p, firm))
+    analysis.compute_flags(conn)
+    w = dict(conn.execute("SELECT entity_id, weight FROM flags WHERE code = 'local_politician'").fetchall())
+    assert w.get("c:888888888") == 2 and w.get("c:999999999") == 1, w

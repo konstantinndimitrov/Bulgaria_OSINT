@@ -75,9 +75,9 @@ def run(conn, add):
             add(top[0], "cover_bidder", f"постоянен губещ съперник: {rel.name(r[0])} ({top['k']} процедури)", 2)
     # 3) концентрация при възложител и повтарящи се двойки с една оферта
     totals = {r[0]: (r[1], r[2] or 0) for r in conn.execute(
-        "SELECT buyer_id, count(*), sum(value) FROM contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id")}
+        "SELECT buyer_id, count(*), sum(value) FROM public_contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id")}
     for r in conn.execute("""SELECT buyer_id, buyer_name, winner_id, count(*) n, sum(value) v, coalesce(sum(bids = 1), 0) single
-                             FROM contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id, winner_id""").fetchall():
+                             FROM public_contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id, winner_id""").fetchall():
         n_all, v_all = totals.get(r["buyer_id"], (0, 0))
         if n_all >= MIN_BUYER_CONTRACTS and v_all >= MIN_BUYER_VALUE and (r["v"] or 0) / v_all >= CONCENTRATION:
             add(r["winner_id"], "concentration",
@@ -94,7 +94,7 @@ def run(conn, add):
             JOIN links m ON m.src = d.donor_id AND m.role LIKE '≈%'
             JOIN links l ON l.src = m.dst AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%' AND l.role != 'изпълнител по поръчка')
         SELECT f.cid, f.party, f.donor_name, f.date, min(c.date) cdate, count(*) n, sum(c.value) v
-        FROM donor_firm f JOIN contracts c ON c.winner_id = f.cid AND c.date BETWEEN f.date AND date(f.date, '+365 days')
+        FROM donor_firm f JOIN public_contracts c ON c.winner_id = f.cid AND c.date BETWEEN f.date AND date(f.date, '+365 days')
         GROUP BY f.cid, f.party""").fetchall():
         add(r["cid"], "donation_then_contract",
             f"{r['donor_name']} дарява на {r['party']} ({r['date']}); след това {r['n']} поръчки за {r['v'] or 0:,.0f} € "

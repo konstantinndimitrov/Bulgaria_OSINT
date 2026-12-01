@@ -66,6 +66,20 @@ CREATE TABLE IF NOT EXISTS match_decisions(
 );
 CREATE INDEX IF NOT EXISTS entities_country ON entities(country);  -- офшорни държави
 CREATE TABLE IF NOT EXISTS cais_tenders(unp TEXT PRIMARY KEY, tender_id INTEGER);
+-- подробности от отворените данни на ЦАИС ЕОП: договор (по позиция и изпълнител), анекси, обявления
+CREATE TABLE IF NOT EXISTS cais_contracts(unp TEXT, lot TEXT, contract_no TEXT, supplier_eik TEXT, buyer_eik TEXT,
+  buyer_type TEXT, procedure TEXT, legal_basis TEXT, estimated REAL, value REAL, offers INTEGER, disqualified INTEGER,
+  subcontractor_eik TEXT, eu_funded INTEGER, direct_award TEXT, date TEXT, PRIMARY KEY(unp, lot, contract_no, supplier_eik));
+CREATE TABLE IF NOT EXISTS cais_annexes(unp TEXT, contract_no TEXT, before REAL, after REAL, published TEXT,
+  PRIMARY KEY(unp, contract_no, published));
+-- частни бенефициенти по еврофондове: изборът им на доставчик (ИСУН) не е обществена поръчка по ЗОП
+CREATE TABLE IF NOT EXISTS private_buyers(id TEXT PRIMARY KEY);
+CREATE VIEW IF NOT EXISTS public_contracts AS SELECT * FROM contracts
+  WHERE NOT (id LIKE 'isun:%' AND buyer_id IN (SELECT id FROM private_buyers));
+CREATE TABLE IF NOT EXISTS pep_risk(contract TEXT, company TEXT, official TEXT, who TEXT, L REAL, B INTEGER, V REAL,
+  R REAL, reasons TEXT, PRIMARY KEY(contract, official));
+CREATE INDEX IF NOT EXISTS pep_risk_company ON pep_risk(company);
+CREATE TABLE IF NOT EXISTS cais_notices(unp TEXT PRIMARY KEY, published TEXT, deadline TEXT, cancelled INTEGER, changes INTEGER);
 CREATE TABLE IF NOT EXISTS mayors(oik TEXT PRIMARY KEY, municipality TEXT, party TEXT, name TEXT, round INTEGER);
 CREATE TABLE IF NOT EXISTS positions(entity_id TEXT, post TEXT, start TEXT, end TEXT, source TEXT,
   PRIMARY KEY(entity_id, post, start));

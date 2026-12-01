@@ -163,7 +163,7 @@ def run(conn, dest="data/eop"):
 
 
 def cais_day(day, tries=3):
-    """[(УНП, номер)] за един ден; [] ако денят не е публикуван; None, ако сървърът не отговаря и след опитите."""
+    """{таблица: редове} за един ден; [] ако денят не е публикуван; None, ако сървърът не отговаря и след опитите."""
     import time
     for attempt in range(tries):
         try:
@@ -183,14 +183,58 @@ def _cais_day(day):
         listing = net.get(CAIS_DAY.format(day), timeout=60)[0].decode("utf-8", "replace")
     except urllib.error.HTTPError:  # 403/404: за този ден няма данни
         return []
-    out = []
+    out = {"tenders": [], "contracts": [], "annexes": [], "notices": []}
     for key in re.findall(r"<Key>([^<]+)</Key>", listing):
-        if "поръчки" in key or "договори" in key:
-            body = net.get(CAIS_DAY.format(day) + urllib.parse.quote(key), timeout=120)[0]
-            for r in json.loads(body.decode("utf-8-sig") or "[]"):
-                if r.get("uniqueProcurementNumber") and r.get("tenderId"):
-                    out.append((r["uniqueProcurementNumber"], int(r["tenderId"])))
+        kind = next((k for w, k in (("анекси", "annexes"), ("договори", "contracts"), ("поръчки", "notices")) if w in key), None)
+        if not kind:  # обявленията по OCDS повтарят същото
+            continue
+        body = net.get(CAIS_DAY.format(day) + urllib.parse.quote(key), timeout=120)[0]
+        for r in json.loads(body.decode("utf-8-sig") or "[]"):
+            unp = r.get("uniqueProcurementNumber")
+            if not unp:
+                continue
+            if r.get("tenderId") and kind != "annexes":
+                out["tenders"].append((unp, int(r["tenderId"])))
+            if kind == "contracts" and r.get("contractNumber"):
+                out["contracts"].append((unp, r.get("lotIdentifier") or "", r["contractNumber"], r.get("supplierRegisterNumber") or "",
+                                         r.get("buyerRegistryNumber"), r.get("buyerType"), r.get("procedureType"), r.get("legalBasis"),
+                                         _num(r.get("estimatedValue")), _num(r.get("contractValue")), r.get("offersCount"),
+                                         r.get("disqualifiedOffersCount"), r.get("subcontractorRegistryNumber"),
+                                         int(r.get("isEuFunded") == "Да"), r.get("directAwardJustification") or None,
+                                         _day(r.get("contractDate"))))
+            elif kind == "annexes":
+                out["annexes"].append((unp, r.get("contractNumber") or "", _num(r.get("lastContractValue")),
+                                       _num(r.get("currentContractValue")), (r.get("publicationDate") or "")[:10]))
+            elif kind == "notices":
+                out["notices"].append((unp, (r.get("publicationDate") or "")[:10], (r.get("submissionDeadline") or "")[:10] or None,
+                                       int(r.get("isCancelled") == "Да"), r.get("changeNoticeCount")))
     return out
+
+
+def _num(s):
+    """„127000,00“ -> 127000.0"""
+    try:
+        return float(str(s).replace(" ", "").replace(",", ".")) if s not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def _day(s):
+    """„02.11.2026“ -> „2026-11-02“"""
+    m = re.fullmatch(r"(\d\d)\.(\d\d)\.(\d{4})", s or "")
+    return f"{m[3]}-{m[2]}-{m[1]}" if m else None
+
+
+def _store(conn, data):
+    if not data:  # [] – денят не е публикуван
+        return
+    conn.executemany("INSERT OR REPLACE INTO cais_tenders VALUES(?, ?)", data["tenders"])
+    conn.executemany("INSERT OR REPLACE INTO cais_contracts VALUES(" + ",".join("?" * 16) + ")", data["contracts"])
+    conn.executemany("INSERT OR REPLACE INTO cais_annexes VALUES(?, ?, ?, ?, ?)", data["annexes"])
+    # обявлението за поръчка идва преди договора; по-късни промени не трябва да изтрият срока
+    conn.executemany("""INSERT INTO cais_notices VALUES(?, ?, ?, ?, ?) ON CONFLICT(unp) DO UPDATE SET
+                        deadline = coalesce(excluded.deadline, deadline), cancelled = max(cancelled, excluded.cancelled),
+                        changes = coalesce(excluded.changes, changes)""", data["notices"])
 
 
 def cais_links(conn, workers=4):
@@ -206,7 +250,7 @@ def cais_links(conn, workers=4):
             if pairs is None:
                 failed.append(day)
                 continue
-            conn.executemany("INSERT OR REPLACE INTO cais_tenders VALUES(?, ?)", pairs)
+            _store(conn, pairs)
             if i % 100 == 0:
                 db.set_meta(conn, "cais_day", day)
                 conn.commit()
@@ -217,7 +261,7 @@ def cais_links(conn, workers=4):
         if pairs is None:
             missing.append(day)
         else:
-            conn.executemany("INSERT OR REPLACE INTO cais_tenders VALUES(?, ?)", pairs)
+            _store(conn, pairs)
     if missing:
         print(f"ЦАИС: пропуснати дни (сървърът не отговаря): {', '.join(missing)}", file=sys.stderr)
     if days:

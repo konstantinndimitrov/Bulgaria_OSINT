@@ -83,7 +83,7 @@ def own_institution(conn, add):
             continue
         municipal = any(p in pos.lower() for p in MUNICIPAL_POSTS)
         inst_n = db.norm(inst)
-        for k in conn.execute("""SELECT buyer_name, count(*) n, sum(value) v, min(date) a, max(date) b FROM contracts
+        for k in conn.execute("""SELECT buyer_name, count(*) n, sum(value) v, min(date) a, max(date) b FROM public_contracts
                                  WHERE winner_id = ? AND id NOT LIKE 'isun:%' GROUP BY buyer_name""", (r["cid"],)):
             if municipal:
                 hit = municipality_of(k["buyer_name"]) == (municipality_of(inst) or db.core_name(inst))
@@ -115,7 +115,7 @@ def parked_ownership(conn, add):
             back = next((d2 for d2, a2, b2 in ts[i + 1:] if db.norm(a2) == db.norm(b) and db.norm(b2) == db.norm(a)), None)
             if not back or Date.fromisoformat(back) - Date.fromisoformat(d1) > timedelta(days=365 * PARKED_YEARS):
                 continue
-            k = conn.execute("""SELECT count(*) n, sum(value) v FROM contracts WHERE winner_id = ? AND date >= ? AND date < ?
+            k = conn.execute("""SELECT count(*) n, sum(value) v FROM public_contracts WHERE winner_id = ? AND date >= ? AND date < ?
                                 AND id NOT LIKE 'isun:%'""", (cid, d1, back)).fetchone()
             if not k["n"]:
                 continue
@@ -128,7 +128,7 @@ def parked_ownership(conn, add):
 def split_threshold(conn, add):
     limits = [round(t / BGN, 2) for t in THRESHOLDS_BGN]
     pairs, every = defaultdict(list), defaultdict(list)
-    for r in conn.execute("""SELECT buyer_id, buyer_name, winner_id, date, notice, value FROM contracts
+    for r in conn.execute("""SELECT buyer_id, buyer_name, winner_id, date, notice, value FROM public_contracts
                              WHERE buyer_id IS NOT NULL AND winner_id IS NOT NULL AND value > 0 AND date != ''
                              AND id NOT LIKE 'isun:%'"""):
         every[(r["buyer_id"], r["winner_id"])].append((r["date"], r["notice"] or r["date"]))
@@ -171,7 +171,7 @@ def donation_to_ruling(conn, add):
         if not r["date"]:
             continue
         key = party_key(r["party"])
-        for k in conn.execute("""SELECT buyer_name, count(*) n, sum(value) v, min(date) a FROM contracts
+        for k in conn.execute("""SELECT buyer_name, count(*) n, sum(value) v, min(date) a FROM public_contracts
                                  WHERE winner_id = ? AND date >= ? AND date >= ? AND date <= date(?, '+' || ? || ' days')
                                  GROUP BY buyer_name""", (r["cid"], TERM_START, r["date"], r["date"], DONATION_DAYS)):
             mun = municipality_of(k["buyer_name"])
@@ -203,7 +203,7 @@ def small_staff(conn, add):
     for f in conn.execute("""SELECT * FROM financials WHERE no_activity = 1 OR staff_costs = 0 OR employees <= ?""",
                           (SMALL_STAFF_MAX,)):
         y = int(f["year"])
-        k = conn.execute("""SELECT count(*) n, sum(value) v FROM contracts WHERE winner_id = ? AND id NOT LIKE 'isun:%'
+        k = conn.execute("""SELECT count(*) n, sum(value) v FROM public_contracts WHERE winner_id = ? AND id NOT LIKE 'isun:%'
                             AND date >= ? AND date < ?""", (f["company_id"], f"{y}", f"{y + 2}")).fetchone()
         if not k["n"] or (k["v"] or 0) < SMALL_STAFF_MONEY:
             continue

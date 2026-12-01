@@ -5,7 +5,7 @@ from collections import defaultdict
 
 import networkx as nx
 
-from . import db, family, procurement, schemes
+from . import db, family, procurement, risk, schemes
 from .family import PARENT_ROLE, SIBLING_ROLE
 from .ingest_tr import OWNER_ROLES
 from .match import MATCH_ROLE, STRONG, level_name, reassess
@@ -27,7 +27,7 @@ MP_SECTORS = [
     (r"европейските фондове|еврофонд|кохезион",
      "SELECT sum(eu_budget) FROM eu_projects WHERE beneficiary_id=? AND id NOT LIKE 'dfz:%'", "от еврофондове"),
     (r"обществените поръчки|регионалн|благоустройство|устройство на територията|пътищата|строителството",
-     "SELECT sum(value) FROM contracts WHERE winner_id=?", "от обществени поръчки"),
+     "SELECT sum(value) FROM public_contracts WHERE winner_id=?", "от обществени поръчки"),
 ]
 
 FLAG_NAMES = {
@@ -65,8 +65,9 @@ FLAG_NAMES = {
     "revolving_door": "Въртяща се врата: политик и бизнес",
     "phoenix": "Фирма „феникс“",
     "media_political": "Медия, свързана с политик или дарител",
-    "local_politician": "Свързана с кандидат на местни избори",
+    "local_politician": "Свързана с кандидат или избран на местни избори",
     "local_contract": "Поръчки от общината на свързан местен политик",
+    "pep_risk": "Поръчка от институцията на свързано длъжностно лице с нетипична процедура",
     "mp_interest": "Депутат работи по сектора, от който фирмата му получава пари",
 }
 
@@ -80,8 +81,21 @@ def conf_weight(base, c):
     return base if (c or 0) >= 60 else max(1, base - 2)
 
 
+def private_buyers(conn):
+    """Възложител по ИСУН, който е търговец или сдружение и никога не е възлагал по ЗОП, е частен бенефициент.
+    shortcut: публичен орган, възлагал само през ИСУН и вписан с правна форма (напр. общинско ЕООД), ще мине за частен;
+    при нужда – списъкът на възложителите по чл. 5 ЗОП от АОП."""
+    conn.execute("DELETE FROM private_buyers")
+    conn.execute("""INSERT INTO private_buyers
+        SELECT DISTINCT c.buyer_id FROM contracts c JOIN entities e ON e.id = c.buyer_id
+        WHERE c.id LIKE 'isun:%' AND e.legal_form IS NOT NULL
+          AND c.buyer_id NOT IN (SELECT buyer_id FROM contracts WHERE id NOT LIKE 'isun:%' AND buyer_id IS NOT NULL)
+          AND substr(c.buyer_id, 3) NOT IN (SELECT buyer_eik FROM cais_contracts WHERE buyer_eik IS NOT NULL)""")
+
+
 def compute_flags(conn):
     reassess(conn)  # флаговете стъпват само на „потвърдено“ и „много вероятно“
+    private_buyers(conn)
     conn.execute("DELETE FROM flags")
     add = lambda eid, code, detail, w: conn.execute("INSERT INTO flags VALUES(?, ?, ?, ?)", (eid, code, detail, w))  # noqa: E731
 
@@ -116,18 +130,30 @@ def compute_flags(conn):
     for r in conn.execute("SELECT entity_id, detail FROM tags WHERE tag = 'санкции' AND entity_id LIKE 'c:%'").fetchall():
         add(r[0], "sanctioned", r[1][:200], 6)
     # CROSS JOIN: от кандидатите към връзките; иначе SQLite обхожда всички връзки
-    # кандидати на местните избори (ЦИК, ≈ по пълно име): фирми, в които имат действаща роля; поръчки от същата община
+    # кандидати на местните избори (ЦИК, ≈ по пълно име): фирми, в които имат действаща роля; поръчки от същата община.
+    # Действащ е само избраният: в ЦИК няма списък на избраните (и на влезлите по-късно от листата), затова избран е
+    # кандидатът, който е подал декларация пред КПК за общинска длъжност в същата община, или е избран кмет на община.
+    elected = set()
+    for t in conn.execute("SELECT e.name, t.detail FROM tags t JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'ПЕП' AND t.source = 'КПК'"):
+        pos, _, place = re.sub(r"\s*\(\d{4}\)$", "", t["detail"]).partition(", ")
+        if re.search(r"съветник|кмет|общински съвет", pos, re.I):
+            elected.add((db.norm(t["name"]), db.norm(place)))
+    for t in conn.execute("SELECT name, municipality FROM mayors"):
+        elected.add((db.norm(t["name"]), db.norm(t["municipality"] or "")))
     for r in conn.execute(f"""
         SELECT DISTINCT l.dst cid, e.name, e.address mun, t.detail, m.confidence c FROM tags t
         CROSS JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
         CROSS JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%'
              AND l.role != '{CONTRACT_ROLE}'
         JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'кандидат (местни избори)'""").fetchall():
-        who = f"{r['name']} ({r['detail']}), съвпадение по име, {conf_text(r['c'])}"
-        add(r["cid"], "local_politician", who, conf_weight(2, r["c"]))
         mun = db.core_name(r["mun"] or "")  # „община банско“
+        if (db.norm(r["name"]), db.norm(mun.split(" ", 1)[-1])) not in elected:  # неизбран: само за сведение
+            add(r["cid"], "local_politician", f"{r['name']} ({r['detail']}), неизбран кандидат, {conf_text(r['c'])}", 1)
+            continue
+        who = f"{r['name']} ({r['detail']}), избран (декларация пред КПК), {conf_text(r['c'])}"
+        add(r["cid"], "local_politician", who, conf_weight(2, r["c"]))
         own = {mun, f"{mun.split(' ', 1)[-1]} община"}  # „Столична община“
-        for k in conn.execute("SELECT buyer_name, count(*) n, sum(value) v FROM contracts WHERE winner_id=? GROUP BY buyer_name",
+        for k in conn.execute("SELECT buyer_name, count(*) n, sum(value) v FROM public_contracts WHERE winner_id=? GROUP BY buyer_name",
                               (r["cid"],)).fetchall():
             if db.core_name(k["buyer_name"] or "") in own:
                 add(r["cid"], "local_contract", f"{k['n']} поръчки за {k['v'] or 0:,.0f} € от {k['buyer_name']}; {who}",
@@ -207,15 +233,15 @@ def compute_flags(conn):
                               WHERE a.role IN ({roles}) AND a.since != '' GROUP BY a.dst, a.since HAVING n >= 3""").fetchall():
         add(r["dst"], "owner_churn", f"нов собственик на {r['n']} различни дати в рамките на година", 2)
     # поръчки
-    for r in conn.execute("""SELECT winner_id, count(*) n, sum(value) v FROM contracts WHERE bids = 1
+    for r in conn.execute("""SELECT winner_id, count(*) n, sum(value) v FROM public_contracts WHERE bids = 1
                              GROUP BY winner_id""").fetchall():
         add(r["winner_id"], "single_bid", f"{r['n']} поръчки с една оферта, {r['v'] or 0:,.0f} EUR", 2 + (r["n"] >= 3))
-    for r in conn.execute("""SELECT c.winner_id, min(c.date) d, e.registered FROM contracts c
+    for r in conn.execute("""SELECT c.winner_id, min(c.date) d, e.registered FROM public_contracts c
                              JOIN entities e ON e.id = c.winner_id
                              WHERE e.registered IS NOT NULL AND c.date BETWEEN e.registered AND date(e.registered, '+180 days')
                              GROUP BY c.winner_id""").fetchall():
         add(r["winner_id"], "new_winner", f"вписана {r['registered']}, поръчка {r['d']}", 3)
-    for r in conn.execute(f"""SELECT DISTINCT c.winner_id, l.since, c.date FROM contracts c
+    for r in conn.execute(f"""SELECT DISTINCT c.winner_id, l.since, c.date FROM public_contracts c
                               JOIN links l ON l.dst = c.winner_id AND l.role IN ({roles})
                               WHERE l.since != '' AND c.date BETWEEN l.since AND date(l.since, '+90 days')""").fetchall():
         add(r["winner_id"], "owner_before_win", f"нов собственик {r['since']}, поръчка {r['date']}", 3)
@@ -231,7 +257,7 @@ def compute_flags(conn):
         JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({roles}, 'управител')
         GROUP BY l.dst, d.party""").fetchall()  # само собственик или управител, не всеки член на съвет
     money = {}
-    for r in conn.execute("""SELECT winner_id id, sum(value) v FROM contracts GROUP BY winner_id"""):
+    for r in conn.execute("""SELECT winner_id id, sum(value) v FROM public_contracts GROUP BY winner_id"""):
         money[r["id"]] = ["поръчки", r["v"] or 0]
     for r in conn.execute("""SELECT beneficiary_id id, sum(eu_budget) v FROM eu_projects GROUP BY beneficiary_id"""):
         money.setdefault(r["id"], ["", 0])
@@ -266,7 +292,7 @@ def compute_flags(conn):
     for r in conn.execute(f"""
         WITH liq AS (SELECT dst cid, min(since) d FROM links WHERE role IN ('ликвидатор', 'синдик') AND since != ''
                      GROUP BY dst),
-             paid AS (SELECT winner_id cid FROM contracts UNION SELECT beneficiary_id FROM eu_projects)
+             paid AS (SELECT winner_id cid FROM public_contracts UNION SELECT beneficiary_id FROM eu_projects)
         SELECT DISTINCT liq.cid old, n.dst new, e.name person, liq.d, n.since FROM liq
         JOIN paid ON paid.cid = liq.cid
         JOIN links o ON o.dst = liq.cid AND o.src LIKE 'p:%' AND o.role IN ({owner_roles}, 'управител')
@@ -309,7 +335,7 @@ def compute_rings(conn, min_companies=3):
     for r in conn.execute("SELECT entity_id, sum(weight) s FROM flags GROUP BY entity_id"):
         score[r["entity_id"]] = r["s"]
     value = defaultdict(float)
-    for r in conn.execute("SELECT winner_id, sum(value) v FROM contracts GROUP BY winner_id"):
+    for r in conn.execute("SELECT winner_id, sum(value) v FROM public_contracts GROUP BY winner_id"):
         value[r["winner_id"]] = r["v"] or 0
     for r in conn.execute("SELECT beneficiary_id, sum(eu_budget) v FROM eu_projects GROUP BY beneficiary_id"):
         value[r["beneficiary_id"]] += r["v"] or 0
@@ -359,8 +385,9 @@ def procurement_flags(conn):
 
 def scheme_flags(conn):
     """Сигнали за схеми (schemes.py): след поръчките, защото ползват същите данни."""
-    schemes.run(conn, lambda eid, code, detail, w: conn.execute("INSERT INTO flags VALUES(?, ?, ?, ?)",
-                                                                (eid, code, detail, w)))
+    add = lambda eid, code, detail, w: conn.execute("INSERT INTO flags VALUES(?, ?, ?, ?)", (eid, code, detail, w))  # noqa: E731
+    schemes.run(conn, add)
+    risk.run(conn, add)  # последен: ползва флаговете за фирмата от поръчките и схемите
     collapse_flags(conn)
 
 
