@@ -1,4 +1,4 @@
-//! Команден ред (bgosint/__main__.py). Пренесени досега: serve, adduser.
+//! Команден ред (bgosint/__main__.py). Пренесени досега: serve, adduser, analyze.
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -29,6 +29,10 @@ enum Cmd {
     },
     /// добавя потребител; след първия приложението изисква вход
     Adduser { name: String },
+    /// червени флагове, обръчи, роднини, посредници (и индексът за търсене)
+    Analyze,
+    /// само флаговете (както след решение на журналист): без роднините и обръчите
+    Flags,
 }
 
 #[tokio::main]
@@ -43,6 +47,21 @@ async fn main() -> Result<()> {
             }
             let public = public || std::env::var("BGOSINT_PUBLIC").as_deref() == Ok("1");
             bgosint_web::serve(bgosint_web::Config { db: cli.db, public, web_dir }, addr).await
+        }
+        Cmd::Analyze => {
+            let conn = bgosint_core::connect(&cli.db)?;
+            let t = std::time::Instant::now();
+            bgosint_core::analysis::reindex(&conn)?;
+            bgosint_core::analysis::run(&conn, &|m| eprintln!("{m}"))?;
+            eprintln!("анализ: {:.0} s", t.elapsed().as_secs_f64());
+            Ok(())
+        }
+        Cmd::Flags => {
+            let conn = bgosint_core::connect(&cli.db)?;
+            let t = std::time::Instant::now();
+            bgosint_core::analysis::refresh_flags(&conn)?;
+            eprintln!("флагове: {:.0} s", t.elapsed().as_secs_f64());
+            Ok(())
         }
         Cmd::Adduser { name } => {
             let conn = bgosint_core::connect(&cli.db)?;

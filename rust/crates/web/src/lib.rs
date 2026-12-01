@@ -235,6 +235,34 @@ pub fn render(st: &AppState, page: &Page, name: &str, ctx: Value) -> Result<Resp
     Ok(Html(html).into_response())
 }
 
+/// Флаговете зависят от ≈ съвпаденията: след решение на журналист се смятат наново на заден фон.
+/// Едно изчисление наведнъж; поискано по време на текущото – още едно след него.
+pub fn recompute_flags(st: &State) {
+    static RUNNING: Mutex<(bool, bool)> = Mutex::new((false, false));
+    {
+        let mut r = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        if r.0 {
+            r.1 = true;
+            return;
+        }
+        *r = (true, false);
+    }
+    let st = st.clone();
+    tokio::task::spawn_blocking(move || loop {
+        let res = st.pool.get().map_err(anyhow::Error::from).and_then(|c| bgosint_core::analysis::refresh_flags(&c));
+        if let Err(e) = res {
+            tracing::error!("преизчисляване на флаговете: {e:#}");
+        }
+        st.cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let mut r = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        if !r.1 {
+            r.0 = false;
+            return;
+        }
+        r.1 = false;
+    });
+}
+
 pub fn now() -> String {
     chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }

@@ -25,14 +25,16 @@ pub fn surname(name: &str) -> String {
 pub enum Filter<'a> {
     Official(&'a str),
     Company(&'a str),
+    All,
 }
 
 /// Промени в декларираните дялове между две поредни години, за които лицето е подало декларация:
 /// нов, изчезнал и прехвърлен дял; за изчезналите и прехвърлените – кой е собственик сега по ТР.
 pub fn changes(conn: &Connection, by: Filter) -> Result<Vec<Value>> {
     let (cond, arg, company) = match by {
-        Filter::Official(o) => ("official_id = ?", o, None),
-        Filter::Company(c) => ("official_id IN (SELECT official_id FROM kpk_holdings WHERE company_id = ?)", c, Some(c)),
+        Filter::Official(o) => ("official_id = ?1", o, None),
+        Filter::Company(c) => ("official_id IN (SELECT official_id FROM kpk_holdings WHERE company_id = ?1)", c, Some(c)),
+        Filter::All => ("?1 = ?1", "", None),
     };
     // по реда на първата поява, като dict в Python
     let mut filed: Vec<(String, Vec<String>)> = vec![];

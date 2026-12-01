@@ -414,6 +414,66 @@ pub fn evidence(conn: &Connection, ext_id: &str, tr_id: &str) -> Result<Vec<Sign
     Ok(out)
 }
 
+const DECISIVE: i64 = 3;
+
+/// (confidence, ниво, причини) от признаците. 100 само с документ или решение на журналист.
+pub fn classify(signals: &[Signal], decision: Option<&str>, documented: bool) -> (i64, &'static str, Vec<String>) {
+    let mut sorted: Vec<&Signal> = signals.iter().collect();
+    sorted.sort_by_key(|x| (-x.2, x.1.is_none())); // стабилно, като sorted(key=(-тегло, без извод))
+    let reasons = sorted
+        .iter()
+        .map(|(t, ok, _)| format!("{}{t}", match ok { Some(true) => "✓ ", Some(false) => "✕ ", None => "– " }))
+        .collect();
+    let against = |w: i64| signals.iter().any(|x| x.1 == Some(false) && x.2 >= w);
+    if decision == Some("rejected") || against(DECISIVE) {
+        return (0, "различни лица", reasons);
+    }
+    if decision == Some("confirmed") || documented {
+        return (100, "потвърдено", reasons);
+    }
+    if against(HARD) {
+        return (30, "съмнително", reasons);
+    }
+    if signals.iter().filter(|x| x.1 == Some(true) && x.2 >= HARD).count() >= 2 {
+        return (90, "много вероятно", reasons);
+    }
+    (60, "възможно", reasons)
+}
+
+pub fn assess(conn: &Connection, ext_id: &str, tr_id: &str, decision: Option<&str>) -> Result<(i64, &'static str, Vec<String>)> {
+    let sig = evidence(conn, ext_id, tr_id)?;
+    let documented = ext_id.starts_with("kpk:") && sig.iter().any(|x| x.1 == Some(true) && x.0.contains("КПК"));
+    Ok(classify(&sig, decision, documented))
+}
+
+/// Изводът за всяко ≈ съвпадение наново: confidence = нивото, note = нивото и причините. Брой по ниво.
+pub fn reassess(conn: &Connection) -> Result<HashMap<&'static str, usize>> {
+    let dec: HashMap<(String, String), String> = rows(conn, "SELECT * FROM match_decisions", [])?
+        .into_iter()
+        .map(|r| ((s(&r, "ext_id").to_string(), s(&r, "tr_id").to_string()), s(&r, "status").to_string()))
+        .collect();
+    let pairs = rows(conn, "SELECT src, dst FROM links WHERE role = ?", [MATCH_ROLE])?;
+    let mut count = HashMap::new();
+    for r in &pairs {
+        let (src, dst) = (s(r, "src"), s(r, "dst"));
+        let status = dec.get(&(src.to_string(), dst.to_string())).map(String::as_str);
+        let (c, name, reasons) = assess(conn, src, dst, status)?;
+        *count.entry(name).or_default() += 1;
+        if c == 0 {
+            conn.execute("DELETE FROM links WHERE src = ? AND dst = ? AND role = ?", params![src, dst, MATCH_ROLE])?;
+        } else if status == Some("confirmed") {
+            conn.execute("UPDATE links SET confidence = 100 WHERE src = ? AND dst = ? AND role = ?", params![src, dst, MATCH_ROLE])?;
+        } else {
+            let word = if c == 90 { "най-вероятно същото лице" } else { name };
+            conn.execute(
+                "UPDATE links SET confidence = ?, note = ? WHERE src = ? AND dst = ? AND role = ?",
+                params![c, format!("{word}: {}", reasons.join("; ")), src, dst, MATCH_ROLE],
+            )?;
+        }
+    }
+    Ok(count)
+}
+
 /// Признаците като JSON [текст, за/против/null, тегло] за шаблона.
 pub fn evidence_json(conn: &Connection, ext_id: &str, tr_id: &str) -> Result<Value> {
     Ok(evidence(conn, ext_id, tr_id)?.into_iter().map(|(t, ok, w)| json!([t, ok, w])).collect())

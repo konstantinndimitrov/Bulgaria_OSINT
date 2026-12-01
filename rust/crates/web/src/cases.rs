@@ -176,8 +176,8 @@ async fn match_decide(S(st): S<State>, p: Page, Form(form): Form<Vec<(String, St
     }
     let note = if status == "confirmed" { format!("{evidence}: {}", how.trim()).trim_end_matches([':', ' ']).to_string() } else { String::new() };
     let fallback = format!("/e/{tr}");
-    // shortcut: флаговете зависят от съвпаденията; в Rust се преизчисляват от стъпка 4 (анализът), дотогава – при нощния анализ
     db(&st, move |c| matching::decide(c, &ext, &tr, &status, &note)).await?;
+    crate::recompute_flags(&st); // флаговете зависят от съвпаденията
     Ok(back(&p, &fallback))
 }
 
@@ -376,12 +376,20 @@ async fn claim_check(S(st): S<State>, Path((cid, claim)): Path<(String, String)>
     let how = param!(x.opt("how", "", 2000));
     let claim = param!(int(&claim, "claim_id"));
     let user = p.viewer.user.clone();
-    // shortcut: решение за самоличност променя флаговете; в Rust се преизчисляват от стъпка 4, дотогава – при нощния анализ
-    on_case(&st, &cid, "/cases/{cid}#claims", move |c, cid| match casework::check_claim(c, cid, claim, &status, &how, &user) {
-        Ok(_) => Ok(None),
+    let identity = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = identity.clone();
+    let out = on_case(&st, &cid, "/cases/{cid}#claims", move |c, cid| match casework::check_claim(c, cid, claim, &status, &how, &user) {
+        Ok(is_match) => {
+            flag.store(is_match, std::sync::atomic::Ordering::Relaxed);
+            Ok(None)
+        }
         Err(e) => Ok(Some(detail(StatusCode::BAD_REQUEST, e.to_string()))),
     })
-    .await
+    .await;
+    if identity.load(std::sync::atomic::Ordering::Relaxed) {
+        crate::recompute_flags(&st); // решение за самоличност: флаговете зависят от него
+    }
+    out
 }
 
 async fn reply_add(S(st): S<State>, Path(cid): Path<String>, Form(form): Form<Vec<(String, String)>>) -> Out {

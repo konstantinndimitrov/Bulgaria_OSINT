@@ -44,6 +44,11 @@ pub fn money(v: f64) -> String {
     out
 }
 
+/// f"{v:,.0f}": 1234567.5 -> „1,234,568“ (със запетаи, както в подробностите на флаговете)
+pub fn commas(v: f64) -> String {
+    money(v).replace(' ', ",")
+}
+
 /// Първите n знака (не байта).
 pub fn take(s: &str, n: usize) -> &str {
     s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
