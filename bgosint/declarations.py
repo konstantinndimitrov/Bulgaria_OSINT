@@ -82,6 +82,44 @@ def officials(list_xml):
     return out
 
 
+GUID = re.compile(r"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}", re.I)
+
+
+def person_key(xml_file):
+    """Идентификатор на лицето в регистъра на КПК: GUID-ът в началото на името на файла с декларацията.
+    Еднакъв за лицето във всички години и институции; никога за две различни имена. None, ако го няма."""
+    m = GUID.match(xml_file)
+    return m.group(0).upper() if m else None
+
+
+def namesakes(dest):
+    """Нормализирани имена, зад които в регистъра на КПК стоят различни лица (различен GUID), по всички свалени години."""
+    keys = {}
+    for lst in Path(dest).glob("*/list.xml"):
+        for f, (_, _, name, _) in officials(lst).items():
+            if person_key(f):
+                keys.setdefault(db.norm(name), set()).add(person_key(f))
+    return {n for n, k in keys.items() if len(k) > 1}
+
+
+def official_id(name, xml_file, same_name):
+    """kpk:<име>; при съименници и GUID-а, за да не се слеят двама души в едно."""
+    n = db.norm(name)
+    return f"kpk:{n}|{person_key(xml_file)}" if n in same_name else f"kpk:{n}"
+
+
+def split_merged(conn, same_name):
+    """Премахва старите слети записи на съименници (длъжностни лица с име без GUID); вносът ги създава отделно."""
+    for n in same_name:
+        old = f"kpk:{n}"
+        if conn.execute("SELECT 1 FROM tags WHERE entity_id = ? AND tag = 'ПЕП' AND source = 'КПК'", (old,)).fetchone():
+            conn.execute("DELETE FROM tags WHERE entity_id = ?", (old,))
+            conn.execute("DELETE FROM links WHERE src = ? OR dst = ?", (old, old))
+            conn.execute("DELETE FROM kpk_filings WHERE official_id = ?", (old,))
+            conn.execute("DELETE FROM kpk_holdings WHERE official_id = ?", (old,))
+            conn.execute("DELETE FROM entities WHERE id = ?", (old,))
+
+
 def holdings(path):
     """Редове от таблици 9, 10, 11: {table, company, seat, share, value, holder}."""
     x = ET.parse(path).getroot()
@@ -131,8 +169,12 @@ def import_year(conn, year, dest):
     if not (d / "list.xml").exists():
         return 0
     who = officials(d / "list.xml")
+    same_name = namesakes(dest)
+    split_merged(conn, same_name)
     idx = company_candidates(conn)
     source = f"КПК декларация {year}"
+    conn.execute("DELETE FROM kpk_filings WHERE year=?", (year,))
+    conn.execute("DELETE FROM kpk_holdings WHERE year=?", (year,))
     n = 0
     for f, (cat, inst, name, pos) in who.items():
         p = d / f
@@ -142,9 +184,10 @@ def import_year(conn, year, dest):
             rows = holdings(p)
         except ET.ParseError:
             continue
-        oid = f"kpk:{db.norm(name)}"
+        oid = official_id(name, f, same_name)
         db.upsert_entity(conn, oid, "person", name, "КПК")
         conn.execute("INSERT OR IGNORE INTO tags VALUES(?, 'ПЕП', ?, 'КПК')", (oid, f"{pos}, {inst} ({year})"))
+        conn.execute("INSERT OR IGNORE INTO kpk_filings VALUES(?, ?, ?)", (oid, year, f"{pos}, {inst}"))
         for h in rows:
             cid, conf = resolve_company(idx, h["company"], h["seat"])
             if not cid:
@@ -157,6 +200,8 @@ def import_year(conn, year, dest):
                 conn.execute("""INSERT OR IGNORE INTO links(src, dst, role, since, until, source, field, note, confidence)
                                 VALUES(?, ?, ?, '', NULL, ?, NULL, ?, 100)""",
                              (hid, oid, OFFICIAL_ROLE, source, "свързано лице, посочено в декларацията"))
+            conn.execute("INSERT INTO kpk_holdings VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (oid, year, hid, holder, cid, h["company"], ROLES[h["table"]], h["share"], h["value"]))
             note = f"{h['share']} / {h['value']} лв.; седалище {h['seat']}" + (f"; фирмата е разпозната с {conf}%" if conf else "")
             n += conn.execute("""INSERT OR IGNORE INTO links(src, dst, role, since, until, source, field, note)
                                  VALUES(?, ?, ?, ?, NULL, ?, NULL, ?)""",
@@ -172,6 +217,72 @@ def import_year(conn, year, dest):
                                   f"{VERIFIED}: декларира участие в {h['company']}"))
     conn.commit()
     return n
+
+
+OWNER_ROLES = ("съдружник", "едноличен собственик", "придобил дял", "действителен собственик")
+NEW, GONE, MOVED = "нов дял", "дялът изчезва", "прехвърлен дял"
+
+
+def changes(conn, official=None, company=None):
+    """Промени в декларираните дялове между две поредни години, за които лицето е подало декларация.
+
+    Нов дял, изчезнал дял и прехвърлен дял (таблица 11). За изчезналите и прехвърлените: кой е собственик
+    на фирмата сега според ТР и дали има същата фамилия като декларатора (възможен роднина, само по име ≈).
+    """
+    from .schemes import surname
+    where, args = ("official_id = ?", (official,)) if official else         (("official_id IN (SELECT official_id FROM kpk_holdings WHERE company_id = ?)", (company,)) if company else ("1", ()))
+    filed, held = {}, {}
+    for r in conn.execute(f"SELECT official_id, year FROM kpk_filings WHERE {where}", args):
+        filed.setdefault(r["official_id"], set()).add(r["year"])
+    for r in conn.execute(f"SELECT * FROM kpk_holdings WHERE {where}", args):
+        held.setdefault((r["official_id"], r["year"]), []).append(r)
+    names = {}
+    owners_cache = {}
+
+    def owners(cid, holder, official):
+        if cid not in owners_cache:
+            owners_cache[cid] = conn.execute(f"""SELECT l.src, e.name, l.role, l.since FROM links l JOIN entities e ON e.id = l.src
+                WHERE l.dst = ? AND l.until IS NULL AND l.role IN ({",".join("?" * len(OWNER_ROLES))})""",
+                                             (cid, *OWNER_ROLES)).fetchall() if cid.startswith("c:") else []
+        return [dict(id=o["src"], name=o["name"], role=o["role"], since=o["since"],
+                     relative=bool(surname(holder)) and surname(o["name"]) == surname(holder))
+                for o in {o["src"]: o for o in owners_cache[cid]}.values()  # едно лице с няколко роли: веднъж
+                if db.norm(o["name"]) not in (db.norm(holder), db.norm(official))]
+
+    out = []
+    for oid, ys in filed.items():
+        ys = sorted(ys)
+        for i, y2 in enumerate(ys):
+            rows2 = held.get((oid, y2), [])
+            stakes2 = {(r["company_id"], db.norm(r["holder"])): r for r in rows2 if r["role"] != ROLES["11"]}
+            found = [(MOVED, r) for r in rows2 if r["role"] == ROLES["11"]]
+            if i:
+                stakes1 = {(r["company_id"], db.norm(r["holder"])): r for r in held.get((oid, ys[i - 1]), [])
+                           if r["role"] != ROLES["11"]}
+                found += [(NEW, r) for k, r in stakes2.items() if k not in stakes1]
+                moved = {(r["company_id"], db.norm(r["holder"])) for _, r in found}
+                found += [(GONE, r) for k, r in stakes1.items() if k not in stakes2 and k not in moved]
+            for kind, r in found:
+                if company and r["company_id"] != company:
+                    continue
+                if oid not in names:
+                    names[oid] = (conn.execute("SELECT name FROM entities WHERE id = ?", (oid,)).fetchone() or [oid])[0]
+                now = owners(r["company_id"], r["holder"], names[oid]) if kind != NEW else []
+                out.append(dict(official_id=oid, official=names[oid], year_from=ys[i - 1] if i else None, year=y2,
+                                kind=kind, company_id=r["company_id"], company=r["company"], holder=r["holder"],
+                                holder_id=r["holder_id"], share=r["share"], value=r["value"], owners=now,
+                                relative=[o for o in now if o["relative"]]))
+    out.sort(key=lambda c: (c["year"], c["kind"]), reverse=True)
+    return out
+
+
+def timeline(conn, official):
+    """Дяловете на длъжностното лице по години за графиката, без прехвърлените: {година: [{id, name}]}."""
+    out = {r[0]: [] for r in conn.execute("SELECT DISTINCT year FROM kpk_filings WHERE official_id = ? ORDER BY year",
+                                          (official,))}
+    for r in conn.execute("SELECT * FROM kpk_holdings WHERE official_id = ? AND role != ?", (official, ROLES["11"])):
+        out[r["year"]].append(dict(id=r["company_id"], name=r["company"]))
+    return out
 
 
 def run(conn, dest="data/kpk", year_list=None):

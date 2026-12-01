@@ -6,7 +6,7 @@ from datetime import datetime
 
 from .analysis import FLAG_NAMES
 from .family import PARENT_ROLE, SIBLING_ROLE
-from .match import MATCH_ROLE
+from .match import MATCH_ROLE, STRONG
 from .report import money
 
 # (ключ, заглавие, флагове – поне един, трябват ли обществени пари, изречение)
@@ -17,6 +17,10 @@ STORIES = [
      "{subj} получава {amount} от {kind}, докато дялът е временно у човек със същата фамилия: {why}."),
     ("kickback", "Дарение за партията на кмета, после поръчки от общината", {"donation_to_ruling"}, True,
      "{subj} получава {amount} от {kind}, а свързан дарител е финансирал партията на кмета на общината-възложител: {why}."),
+    ("stake_relative", "Дял на длъжностно лице, преминал към човек със същата фамилия", {"kpk_stake_relative"}, False,
+     "{subj}{got}: длъжностно лице вече не декларира дяла си, а собственик е човек със същата фамилия: {why}."),
+    ("small_staff", "Фирма почти без персонал печели големи поръчки", {"small_staff"}, True,
+     "{subj} получава {amount} от {kind}, а по годишния си отчет е почти без персонал: {why}."),
     ("splitting", "Поръчки, разбити под прага по ЗОП", {"split_threshold"}, True,
      "{subj} получава {amount} от {kind} чрез поредица поръчки малко под законовия праг: {why}."),
     ("politics_money", "Политика и обществени пари",
@@ -70,7 +74,7 @@ def matches(conn, eid):
     return conn.execute(f"""
         SELECT m.src ext_id, m.dst tr_id, m.confidence, m.source, s.name ext_name, t.name tr_name FROM links m
         JOIN entities s ON s.id = m.src JOIN entities t ON t.id = m.dst
-        WHERE m.role = ? AND (m.dst = ? OR m.dst IN (SELECT src FROM links WHERE dst = ? AND role NOT LIKE '≈%'))
+        WHERE m.role = ? AND m.confidence >= {STRONG} AND (m.dst = ? OR m.dst IN (SELECT src FROM links WHERE dst = ? AND role NOT LIKE '≈%'))
         ORDER BY m.confidence LIMIT {MAX_MATCHES}""", (MATCH_ROLE, eid, eid)).fetchall()
 
 

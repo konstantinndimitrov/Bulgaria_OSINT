@@ -4,13 +4,18 @@
 1. own_institution  – длъжностно лице е декларирало пред КПК дял във фирма, която печели поръчки от неговата институция;
 2. parked_ownership – дял, прехвърлен на човек със същата фамилия и върнат обратно; поръчки през този период;
 3. split_threshold  – поредица отделни поръчки от един възложител към една фирма, всяка малко под праг по ЗОП;
-4. donation_to_ruling – дарение (от фирмата или от неин човек, ≈ по име) за партията на кмета на общината-възложител.
+4. donation_to_ruling – дарение (от фирмата или от неин човек, ≈ по име) за партията на кмета на общината-възложител;
+5. kpk_stake_relative – длъжностно лице вече не декларира дял (или го е прехвърлило), а сега в ТР собственик е човек
+   със същата фамилия;
+6. small_staff – по годишния отчет (свален при поискване) фирмата няма разходи за персонал, декларира липса на дейност
+   или до 2 служители, а печели големи поръчки в същата или следващата година.
 """
 import re
 from collections import defaultdict
 from datetime import date as Date, timedelta
 
 from . import db
+from .match import MATCH_ROLE, STRONG
 from .declarations import OFFICIAL_ROLE, ROLES as KPK_ROLES
 
 BGN = 1.95583
@@ -56,6 +61,8 @@ def run(conn, add):
     parked_ownership(conn, add)
     split_threshold(conn, add)
     donation_to_ruling(conn, add)
+    kpk_stake_relative(conn, add)
+    small_staff(conn, add)
 
 
 def own_institution(conn, add):
@@ -97,8 +104,8 @@ def parked_ownership(conn, add):
         m = TRANSFER.match(r["text"])
         if m and r["date"]:
             transfers[r["entity_id"]].append((r["date"], m.group(1).strip(), m.group(2).strip()))
-    political = {db.norm(r[0]) for r in conn.execute("""
-        SELECT DISTINCT p.name FROM tags t JOIN links m ON m.src = t.entity_id AND m.role LIKE '≈%'
+    political = {db.norm(r[0]) for r in conn.execute(f"""
+        SELECT DISTINCT p.name FROM tags t JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
         JOIN entities p ON p.id = m.dst WHERE t.tag IN ('ПЕП', 'кандидат (местни избори)')""")}
     for cid, ts in transfers.items():
         ts.sort()
@@ -151,12 +158,12 @@ def donation_to_ruling(conn, add):
     mayors = {db.norm(r["municipality"]): r for r in conn.execute("SELECT * FROM mayors")}
     if not mayors:
         return
-    donors = conn.execute("""
+    donors = conn.execute(f"""
         SELECT m.dst cid, d.date, d.party, d.donor_name, d.amount + d.value amt FROM donations d
-          JOIN links m ON m.src = d.donor_id AND m.role LIKE '≈%' AND m.dst LIKE 'c:%'
+          JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} AND m.dst LIKE 'c:%'
         UNION
         SELECT l.dst, d.date, d.party, d.donor_name, d.amount + d.value FROM donations d
-          JOIN links m ON m.src = d.donor_id AND m.role LIKE '≈%'
+          JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
           JOIN links l ON l.src = m.dst AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%' AND l.role != 'изпълнител по поръчка'
           AND l.until IS NULL""").fetchall()
     seen = set()
@@ -175,3 +182,34 @@ def donation_to_ruling(conn, add):
                     f"{r['donor_name']} дарява {money(r['amt'])} на {r['party']} ({r['date'][:10]}); после {k['n']} поръчки "
                     f"за {money(k['v'])} от {k['buyer_name']}, чийто кмет ({mayor['name']}) е от {mayor['party']}; "
                     "дарителят е свързан с фирмата по име (≈)", 4)
+
+
+def kpk_stake_relative(conn, add):
+    from .declarations import changes
+    for ch in changes(conn):
+        for o in ch["relative"]:
+            when = f"{ch['year_from']} → {ch['year']}" if ch["year_from"] else ch["year"]
+            add(ch["company_id"], "kpk_stake_relative",
+                f"{ch['official']} ({ch['kind']} в декларацията пред КПК, {when}; деклариран притежател {ch['holder']}); "
+                f"сега в ТР {o['role']} е {o['name']}" + (f" (от {o['since'][:10]})" if o["since"] else "") +
+                " – същата фамилия, възможен роднина (≈ само по име)", 3)
+
+
+SMALL_STAFF_MAX = 2
+SMALL_STAFF_MONEY = 100_000  # € поръчки в годината на отчета или в следващата
+
+
+def small_staff(conn, add):
+    for f in conn.execute("""SELECT * FROM financials WHERE no_activity = 1 OR staff_costs = 0 OR employees <= ?""",
+                          (SMALL_STAFF_MAX,)):
+        y = int(f["year"])
+        k = conn.execute("""SELECT count(*) n, sum(value) v FROM contracts WHERE winner_id = ? AND id NOT LIKE 'isun:%'
+                            AND date >= ? AND date < ?""", (f["company_id"], f"{y}", f"{y + 2}")).fetchone()
+        if not k["n"] or (k["v"] or 0) < SMALL_STAFF_MONEY:
+            continue
+        why = ("декларация, че фирмата не е извършвала дейност" if f["no_activity"] else
+               f"{f['employees']} служители" if f["employees"] is not None and f["employees"] <= SMALL_STAFF_MAX else
+               "нула разходи за персонал")
+        add(f["company_id"], "small_staff",
+            f"годишен отчет за {y}: {why} (извлечено автоматично, проверете документа); "
+            f"{k['n']} поръчки за {money(k['v'])} през {y}–{y + 1}", 3)

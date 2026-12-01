@@ -1,5 +1,8 @@
 """Обхождане на графа: околност, най-кратък път, връзки между много обекти; филтър по дата и вид връзка."""
+from datetime import date
+
 from .ingest_tr import OWNER_ROLES
+from .match import MATCH_ROLE, level_name
 from .ted import ROLE as CONTRACT_ROLE
 
 CHUNK = 400
@@ -147,8 +150,44 @@ def to_cy(ents, edges, highlight=()):
     nodes = [{"data": {"id": i, "label": e["name"], "kind": e["kind"], "score": e["score"] or 0,
                        "tags": e["tags"] or "", "hl": i in highlight}} for i, e in ents.items()]
     links = [{"data": {"id": f'{r["src"]}|{r["dst"]}|{r["role"]}|{r["since"]}', "source": r["src"], "target": r["dst"],
-                       "label": r["role"] + (f" {r['confidence']}%" if r["confidence"] else ""),
+                       "label": r["role"] + (f" ({level_name(r['confidence'])})" if r["confidence"] and r["role"] == MATCH_ROLE else ""),
                        "group": group(r["role"]), "since": r["since"], "until": r["until"],
                        "doc": r["source"], "note": r["note"], "confidence": r["confidence"]}}
              for r in edges if r["src"] in ents and r["dst"] in ents]
     return nodes + links
+
+
+TIMELINE_YEARS = 12
+TIMELINE_NODES = 40  # shortcut: над толкова лица надписите се застъпват; при нужда – отделен изглед с филтър
+
+
+def timeline(conn, cid, today=None):
+    """Собственици и управа по ТР в края на всяка година: ({година: [{id, name, group}]}, промени между годините)."""
+    today = today or date.today().isoformat()
+    rows = [r for r in conn.execute("""SELECT l.src, e.name, l.role, l.since, l.until FROM links l
+                                       JOIN entities e ON e.id = l.src WHERE l.dst = ?""", (cid,))
+            if group(r["role"]) in ("own", "mgmt")]
+    if not rows:
+        return {}, []
+    first = min([int(r["since"][:4]) for r in rows if r["since"]] or [int(today[:4])])
+    years = [str(y) for y in range(max(first, int(today[:4]) - TIMELINE_YEARS + 1), int(today[:4]) + 1)]
+    out = {}
+    for y in years:
+        d = min(f"{y}-12-31", today)
+        people = {}
+        for r in rows:
+            if (r["since"] or "") <= d and (r["until"] is None or r["until"] > d):
+                p = people.setdefault(r["src"], dict(id=r["src"], name=r["name"], group="mgmt"))
+                if group(r["role"]) == "own":
+                    p["group"] = "own"
+        out[y] = list(people.values())
+    last = {p["id"] for p in out[years[-1]]}  # при много лица: първо сегашните, после най-скорошните
+    seen = sorted({p["id"]: (p["id"] in last, y) for y in years for p in out[y]}.items(), key=lambda kv: kv[1], reverse=True)
+    keep = {k for k, _ in seen[:TIMELINE_NODES]}
+    out = {y: [p for p in ps if p["id"] in keep] for y, ps in out.items()}
+    changes = []
+    for a, b in zip(years, years[1:]):
+        before, after = {p["id"]: p for p in out[a]}, {p["id"]: p for p in out[b]}
+        changes += [dict(year=b, kind="влиза", holder_id=k, holder=p["name"], owners=[]) for k, p in after.items() if k not in before]
+        changes += [dict(year=b, kind="излиза", holder_id=k, holder=p["name"], owners=[]) for k, p in before.items() if k not in after]
+    return out, changes

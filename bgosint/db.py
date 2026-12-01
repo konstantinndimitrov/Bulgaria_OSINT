@@ -64,6 +64,7 @@ CREATE INDEX IF NOT EXISTS tenders_bidder ON tenders(bidder_id);
 CREATE TABLE IF NOT EXISTS match_decisions(
   ext_id TEXT, tr_id TEXT, status TEXT NOT NULL, decided TEXT, note TEXT, PRIMARY KEY(ext_id, tr_id)
 );
+CREATE INDEX IF NOT EXISTS entities_country ON entities(country);  -- офшорни държави
 CREATE TABLE IF NOT EXISTS cais_tenders(unp TEXT PRIMARY KEY, tender_id INTEGER);
 CREATE TABLE IF NOT EXISTS mayors(oik TEXT PRIMARY KEY, municipality TEXT, party TEXT, name TEXT, round INTEGER);
 CREATE TABLE IF NOT EXISTS positions(entity_id TEXT, post TEXT, start TEXT, end TEXT, source TEXT,
@@ -100,6 +101,16 @@ CREATE TABLE IF NOT EXISTS case_sources(id INTEGER PRIMARY KEY, case_id INTEGER,
 CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, case_id INTEGER, filename TEXT, uploaded TEXT, text TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS doc_hits(doc_id INTEGER, entity_id TEXT, match TEXT);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+-- декларации пред КПК по години: кой е подал за годината и какви дялове е декларирал (за промените година към година)
+CREATE TABLE IF NOT EXISTS kpk_filings(official_id TEXT, year TEXT, post TEXT, PRIMARY KEY(official_id, year, post));
+CREATE TABLE IF NOT EXISTS kpk_holdings(official_id TEXT, year TEXT, holder_id TEXT, holder TEXT, company_id TEXT,
+  company TEXT, role TEXT, share TEXT, value TEXT);
+CREATE INDEX IF NOT EXISTS kpk_holdings_official ON kpk_holdings(official_id, year);
+CREATE INDEX IF NOT EXISTS kpk_holdings_company ON kpk_holdings(company_id);
+-- годишни финансови отчети, извлечени при поискване за една фирма (стойностите са автоматично извлечени, с доказателство)
+CREATE TABLE IF NOT EXISTS financials(company_id TEXT, year TEXT, revenue REAL, unit TEXT, revenue_eur REAL,
+  staff_costs REAL, employees INTEGER, no_activity INTEGER,
+  evidence TEXT, docs TEXT, note TEXT, fetched TEXT, PRIMARY KEY(company_id, year));
 CREATE TABLE IF NOT EXISTS lead_dismissals(lead_key TEXT PRIMARY KEY, reason TEXT NOT NULL, user TEXT, at TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, text, tokenize='trigram');
 """
@@ -199,7 +210,8 @@ def search(conn, q, limit=50, kind=None):
     q = q.strip()
     if q.isdigit():
         return conn.execute("SELECT * FROM entities WHERE id = ?", ("c:" + q,)).fetchall()
-    q = norm(q)
+    # „ДИМИТРОВ ШОП ООД“: в ТР името е без правната форма, затова тя не се търси
+    q = " ".join(w for w in norm(q).split() if w not in LEGAL_SUFFIXES) or norm(q)
     if len(q) < 3:  # trigram индексът не търси по-къси низове
         return []
     phrase = '"' + q.replace('"', '""') + '"'
@@ -209,4 +221,6 @@ def search(conn, q, limit=50, kind=None):
     if kind:
         sql += " AND e.kind = ?"
         args.append(kind)
-    return conn.execute(sql + " ORDER BY score DESC LIMIT ?", args + [limit]).fetchall()
+    # първо точното име, после името, което започва така, после фирмите; рискът подрежда останалото
+    order = " ORDER BY e.name_norm = ? DESC, e.name_norm LIKE ? || '%' DESC, e.kind = 'company' DESC, score DESC LIMIT ?"
+    return conn.execute(sql + order, args + [q, q, limit]).fetchall()

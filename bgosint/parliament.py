@@ -48,6 +48,8 @@ def store(conn, profiles):
         db.upsert_entity(conn, eid, "person", name.upper(), SOURCE)
         conn.execute("INSERT OR IGNORE INTO tags VALUES(?, 'ПЕП', ?, ?)",
                      (eid, f"народен представител, {p.get('A_ns_CoalL_value') or ''}".strip(", "), SOURCE))
+        if p.get("A_ns_MP_BDate"):  # публикувана на parliament.bg; за проверка на самоличността (match.birth)
+            conn.execute("INSERT OR IGNORE INTO tags VALUES(?, 'рождена дата', ?, ?)", (eid, f"роден(а) {p['A_ns_MP_BDate'][:10]}", SOURCE))
         for m in p.get("mshipList") or []:
             span = f"{m['A_ns_MSP_date_F']} – {until(m['A_ns_MSP_date_T']) or 'досега'}"
             if m["A_ns_CT_id"] == 1:  # мандат в Народно събрание

@@ -33,7 +33,7 @@ def ensure_models():
             net.download(MODEL_URL.format(lang), f)
 
 
-def ocr_image(img):
+def ocr_image(img, psm=None):
     """img: PIL.Image -> текст."""
     exe = tesseract()
     if not exe:
@@ -42,14 +42,14 @@ def ocr_image(img):
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "page.png"
         img.convert("L").save(p)
-        r = subprocess.run([exe, str(p), "stdout", "-l", "+".join(LANGS), "--tessdata-dir", str(TESSDATA.resolve())],
+        r = subprocess.run([exe, str(p), "stdout", "-l", "+".join(LANGS), "--tessdata-dir", str(TESSDATA.resolve())] + (["--psm", psm] if psm else []),
                            capture_output=True, timeout=300)
         if r.returncode:
             raise RuntimeError(r.stderr.decode("utf-8", "replace")[-300:])
         return r.stdout.decode("utf-8", "replace")
 
 
-def extract(name, data):
+def extract(name, data, max_ocr=MAX_OCR_PAGES, psm=None):
     """Връща (текст, бележка). Бележката казва дали е ползван OCR и дали нещо е пропуснато."""
     low = name.lower()
     if low.endswith(IMAGE_EXT):
@@ -64,8 +64,8 @@ def extract(name, data):
         page = pdf[i]
         text = page.get_textpage().get_text_range()
         if len(text.strip()) < MIN_TEXT:
-            if ocred < MAX_OCR_PAGES and tesseract():
-                text = ocr_image(page.render(scale=300 / 72).to_pil())
+            if ocred < max_ocr and tesseract():
+                text = ocr_image(page.render(scale=300 / 72).to_pil(), psm)
                 ocred += 1
             else:
                 skipped += 1

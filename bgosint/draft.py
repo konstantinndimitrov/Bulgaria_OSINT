@@ -12,7 +12,7 @@ from datetime import date as Date
 from . import casework, graph, report
 from .analysis import FLAG_NAMES
 from .leads import public_money
-from .match import MATCH_ROLE
+from .match import MATCH_ROLE, level_name
 from .report import money
 from .ted import ROLE as CONTRACT_ROLE
 
@@ -99,7 +99,7 @@ def build(conn, cid, today=None):
                 checked.append({"text": f"{who} са едно и също лице", "how": d["note"] or "потвърдено от редакцията",
                                 "when": d["decided"], "ref": notes.ref(f"Проверка на редакцията: {d['note'] or 'самоличност'}")})
             elif not d:
-                unverified.append(f"{who} може да са едно лице (съвпадение по име, {r['confidence'] or '?'}%): не е потвърдено.")
+                unverified.append(f"{who} може да са едно лице (съвпадение по име, {level_name(r['confidence'])}): не е потвърдено.")
         elif graph.group(r["role"]) == "family":
             unverified.append(f"{names.get(r['src'], r['src'])} и {names.get(r['dst'], r['dst'])}: {r['role'].lstrip('≈ ')} "
                               "(извод по фамилия и бащино име, не е доказана роднинска връзка).")

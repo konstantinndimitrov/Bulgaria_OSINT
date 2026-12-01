@@ -14,7 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import analysis, casework, db, declarations, draft, graph, leads, match, nlp, ocr, report, tr_portal, users
+from . import (analysis, casework, db, declarations, draft, financials, graph, leads, match, nlp, ocr, report, schemes,
+               tr_portal, users)
 from .analysis import FLAG_NAMES
 
 HERE = Path(__file__).parent
@@ -22,7 +23,7 @@ app = FastAPI(title="bulgaria_osint")
 app.add_middleware(GZipMiddleware, minimum_size=1000)  # HTML и JSON се свиват 5–10 пъти
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
-tpl.env.globals.update(FLAG_NAMES=FLAG_NAMES, GROUPS=graph.GROUPS, group=graph.group, STATUSES=casework.STATUSES,
+tpl.env.globals.update(EVIDENCE=match.EVIDENCE, LEVEL=match.level_name, LEVELS=match.LEVELS, FLAG_NAMES=FLAG_NAMES, GROUPS=graph.GROUPS, group=graph.group, STATUSES=casework.STATUSES,
                        CLAIM_STATUSES=casework.CLAIM_STATUSES, SOURCE_KINDS=casework.SOURCE_KINDS, STORIES=leads.STORIES)
 tpl.env.filters["money"] = lambda v: f"{v or 0:,.0f}".replace(",", " ")
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -57,7 +58,7 @@ def warm_up():
 
 # Публичен режим (BGOSINT_PUBLIC=1): без вход само тези страници, и без флагове, рискови оценки и ≈ съвпадения –
 # те са хипотези за проверка, не факти, и не се публикуват за конкретни хора.
-PUBLIC_PATHS = ("/search", "/e/", "/life/", "/contracts", "/buyers", "/eufunds", "/sources", "/static/",
+PUBLIC_PATHS = ("/search", "/e/", "/life/", "/tr/", "/contracts", "/buyers", "/eufunds", "/sources", "/static/",
                 "/api/search", "/api/graph/", "/api/entity/")
 HIDDEN_GROUPS = {"match", "family"}
 ANON = contextvars.ContextVar("anon", default=False)
@@ -300,7 +301,14 @@ def entity(request: Request, eid: str):
             years=c.execute("""SELECT min(y) FROM (SELECT min(substr(since,1,4)) y FROM links WHERE src=? AND since != ''
                                UNION ALL SELECT min(substr(since,1,4)) FROM links WHERE dst=? AND since != '')""",
                             (eid, eid)).fetchone()[0] or "2021",
-            refreshed=request.query_params.get("refreshed"))
+            refreshed=request.query_params.get("refreshed"), fin=request.query_params.get("fin"))
+        if eid.startswith("kpk:"):
+            ctx["kpk_changes"] = declarations.changes(c, official=eid)
+            ctx["kpk_years"] = declarations.timeline(c, eid)
+        elif eid.startswith(("c:", "decl:")):
+            ctx["kpk_changes"] = declarations.changes(c, company=eid)
+            ctx["tr_years"], ctx["tr_changes"] = graph.timeline(c, eid)
+        ctx["financials"] = financials.rows(c, eid) if eid.startswith("c:") else []
         ctx["positions"] = c.execute("""SELECT p.*, e.name FROM positions p JOIN entities e ON e.id = p.entity_id
                                         WHERE p.entity_id = ? OR p.entity_id IN (SELECT src FROM links WHERE dst = ?
                                         AND role LIKE '≈%' AND confidence >= 60) ORDER BY p.start""", (eid, eid)).fetchall()
@@ -308,7 +316,9 @@ def entity(request: Request, eid: str):
         ctx.update(flags=[], ring=None, broker=None, cases=[], in_cases=[],
                    rows=[r for r in ctx["rows"] if not r["role"].startswith("≈")],
                    positions=[p for p in ctx["positions"] if p["entity_id"] == eid],
-                   donated=[d for d in ctx["donated"] if eid in (d["donor_id"], d["party_id"])])
+                   donated=[d for d in ctx["donated"] if eid in (d["donor_id"], d["party_id"])],
+                   kpk_changes=[dict(k, owners=[dict(o, relative=False) for o in k["owners"]], relative=[])
+                                for k in ctx.get("kpk_changes", [])])
     ctx["won_total"] = sum(c["value"] or 0 for c in ctx["won"])
     ctx["eu_total"] = sum(p["eu_budget"] or 0 for p in ctx["eu"])
     ctx["bought_total"] = sum(s["v"] or 0 for s in ctx["suppliers"])
@@ -381,6 +391,8 @@ def sanctions_page(request: Request):
                               (SELECT group_concat(m.dst || '|' || coalesce(m.confidence, '')) FROM links m
                                WHERE m.src = e.id AND m.role LIKE '≈%') matches
                             FROM tags t JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'санкции'
+                            AND (e.country LIKE '%bg%' OR EXISTS (SELECT 1 FROM match_decisions d
+                                   WHERE d.ext_id = e.id AND d.status = 'confirmed'))
                             ORDER BY matches IS NULL, e.name LIMIT 2000""").fetchall()
     return render(request, "sanctions.html", rows=rows)
 
@@ -436,11 +448,15 @@ def export_case(cid: int):
 
 @app.post("/match/decide")
 def match_decide(request: Request, background: BackgroundTasks, ext_id: str = Form(...), tr_id: str = Form(...),
-                 status: str = Form(...)):
+                 status: str = Form(...), evidence: str = Form(""), how: str = Form("", max_length=300)):
     if status not in ("confirmed", "rejected", "reset"):
         raise HTTPException(400, "Невалидно решение")
+    if status == "confirmed" and evidence not in match.EVIDENCE:
+        raise HTTPException(400, "Изберете с какво е потвърдено (декларация, документ, ЗДОИ, лицето)")
+    if status == "confirmed" and evidence.startswith("друго") and not how.strip():
+        raise HTTPException(400, "Опишете доказателството")
     with conn() as c:
-        match.decide(c, ext_id, tr_id, status)
+        match.decide(c, ext_id, tr_id, status, f"{evidence}: {how.strip()}".rstrip(": ") if status == "confirmed" else "")
     background.add_task(recompute_flags)  # флаговете зависят от съвпаденията
     return back(request, f"/e/{tr_id}")
 
@@ -451,14 +467,17 @@ def recompute_flags():
 
 
 @app.get("/matches", response_class=HTMLResponse)
-def matches_page(request: Request, status: str = "", q: str = "", max_conf: int = 100, page: int = Query(1, ge=1)):
+def matches_page(request: Request, status: str = "", q: str = "", level: str = "", page: int = Query(1, ge=1)):
     sql = """SELECT l.src, l.dst, l.role, l.confidence, l.source, l.note, s.name sname, s.kind skind, t.name tname, t.kind tkind,
                d.status, (SELECT group_concat(DISTINCT tag) FROM tags g WHERE g.entity_id = l.src) tags,
                (SELECT count(*) FROM links x WHERE x.src = l.dst AND x.role NOT LIKE '≈%') roles
              FROM links l JOIN entities s ON s.id = l.src JOIN entities t ON t.id = l.dst
              LEFT JOIN match_decisions d ON d.ext_id = l.src AND d.tr_id = l.dst
-             WHERE l.role = ? AND coalesce(l.confidence, 0) <= ?"""
-    args = [match.MATCH_ROLE, max_conf]
+             WHERE l.role = ?"""
+    args = [match.MATCH_ROLE]
+    if level.isdigit():
+        sql += " AND l.confidence = ?"
+        args.append(int(level))
     if status == "open":
         sql += " AND d.status IS NULL"
     elif status:
@@ -468,11 +487,12 @@ def matches_page(request: Request, status: str = "", q: str = "", max_conf: int 
         sql += " AND (s.name_norm LIKE ? OR t.name_norm LIKE ?)"
         args += [f"%{db.norm(q)}%"] * 2
     with conn() as c:
-        rows, more = paged(c, sql + " ORDER BY tags IS NULL, roles DESC, l.confidence", args, page)
+        rows, more = paged(c, sql + " ORDER BY l.confidence DESC, tags IS NULL, roles DESC", args, page)
         rejected = c.execute("""SELECT d.*, s.name sname, t.name tname FROM match_decisions d
                                 LEFT JOIN entities s ON s.id = d.ext_id LEFT JOIN entities t ON t.id = d.tr_id
                                 WHERE d.status = 'rejected' ORDER BY d.decided DESC LIMIT 100""").fetchall()
-    return render(request, "matches.html", rows=rows, rejected=rejected, status=status, q=q, max_conf=max_conf,
+        proof = {(r["src"], r["dst"]): match.evidence(c, r["src"], r["dst"]) for r in rows}
+    return render(request, "matches.html", rows=rows, rejected=rejected, status=status, q=q, level=level, proof=proof,
                   page=page, more=more)
 
 
@@ -538,6 +558,32 @@ def path_report(request: Request, a: str, b: str, date: str = "", groups: str = 
     return report_response(request, title, rep, format, str(request.url).replace("/path/report", "/path"))
 
 
+TR_LOOKUPS, TR_PER_HOUR = {}, 30  # зареждания от портала на ТР на адрес за час (пази портала от злоупотреба)
+
+
+@app.get("/tr/{uic}")
+def tr_lookup(request: Request, uic: str):
+    """Фирма, която я няма в изтеглените данни (там са само фирмите с промени от 2021 г.): зарежда се от портала на ТР."""
+    if not re.fullmatch(r"\d{9}|\d{13}", uic):
+        raise HTTPException(400, "ЕИК е 9 или 13 цифри")
+    with conn() as c:
+        if c.execute("SELECT 1 FROM entities WHERE id=?", ("c:" + uic,)).fetchone():
+            return RedirectResponse(f"/e/c:{uic}", status_code=303)
+    ip, t = (request.client.host if request.client else ""), time.time()
+    TR_LOOKUPS[ip] = [x for x in TR_LOOKUPS.get(ip, []) if t - x < 3600] + [t]
+    if len(TR_LOOKUPS[ip]) > TR_PER_HOUR:
+        raise HTTPException(429, "Твърде много заявки към Търговския регистър. Опитайте след час.")
+    try:
+        data = tr_portal.fetch(uic)
+    except Exception as ex:  # мрежова грешка: показваме я, не я крием
+        raise HTTPException(502, f"Порталът на Агенцията по вписванията не отговори: {ex}")
+    if data is None:
+        raise HTTPException(404, f"ЕИК {uic} не е вписан в Търговския регистър (общини, болници и училища са само в БУЛСТАТ)")
+    with conn() as c:
+        tr_portal.apply(c, uic, data)
+    return RedirectResponse(f"/e/c:{uic}?refreshed=new", status_code=303)
+
+
 @app.post("/e/{eid:path}/refresh")
 def refresh(eid: str):
     if not re.fullmatch(r"c:\d{9}|c:\d{13}", eid):
@@ -551,6 +597,23 @@ def refresh(eid: str):
     with conn() as c:
         added = tr_portal.apply(c, eid[2:], data)
     return RedirectResponse(f"/e/{eid}?refreshed={added}", status_code=303)
+
+
+@app.post("/e/{eid:path}/financials")
+def fetch_financials(eid: str):
+    """Последният годишен отчет от портала на АВ: само при поискване, за една фирма."""
+    if not re.fullmatch(r"c:\d{9}|c:\d{13}", eid):
+        raise HTTPException(400, "Годишен отчет има само фирма с ЕИК")
+    try:
+        with conn() as c:
+            r = financials.fetch(c, eid[2:])
+            if r is not None:  # флагът зависи само от отчетите: не преизчисляваме всички флагове
+                c.execute("DELETE FROM flags WHERE code = 'small_staff'")
+                schemes.small_staff(c, lambda e, code, d, w: c.execute("INSERT INTO flags VALUES(?, ?, ?, ?)", (e, code, d, w)))
+                c.commit()
+    except Exception as ex:  # мрежа, повреден PDF, OCR: показваме грешката, не я крием
+        raise HTTPException(502, f"Отчетът не можа да се свали или прочете: {ex}")
+    return RedirectResponse(f"/e/{eid}?fin={'none' if r is None else 'ok'}#fin", status_code=303)
 
 
 # ---------- път, флагове, обръчи, поръчки, ПЕП, офшорни ----------
@@ -729,11 +792,17 @@ def peps_page(request: Request, q: str = "", group: str = "", firms: bool = Fals
         g, a = pep_group_sql(group)
         where += " AND " + g
         args += a
-    sql = f"""SELECT * FROM (SELECT e.id, e.name, t.tag, t.detail,
-                (SELECT group_concat(m.dst) FROM links m WHERE m.src = e.id AND m.role LIKE '≈%') matches,
+    # един ред на лице: всичките му категории заедно; фирмите се броят само през силни съвпадения
+    # +m.role: търсене по лицето (src), не по индекса на ролята – иначе всяко лице обхожда всички ≈ връзки
+    sql = f"""SELECT * FROM (SELECT e.id, e.name,
+                (SELECT group_concat(t2.tag || ': ' || t2.detail, char(10)) FROM tags t2
+                 WHERE t2.entity_id = e.id AND t2.tag IN ('ПЕП', 'списък за финансиране на тероризма')) cats,
+                (SELECT group_concat(m.dst || char(9) || coalesce(m.confidence, 0), char(10)) FROM links m
+                 WHERE m.src = e.id AND +m.role = '{match.MATCH_ROLE}') matches,
                 (SELECT count(DISTINCT l.dst) FROM links m JOIN links l ON l.src = m.dst AND l.until IS NULL
-                 WHERE m.src = e.id AND m.role LIKE '≈%') companies
-              FROM tags t JOIN entities e ON e.id = t.entity_id WHERE {where})
+                 WHERE m.src = e.id AND +m.role = '{match.MATCH_ROLE}' AND m.confidence >= {match.STRONG}) companies
+              FROM entities e WHERE e.id IN (SELECT t.entity_id FROM tags t JOIN entities e ON e.id = t.entity_id
+                                             WHERE {where}))
               {"WHERE companies > 0" if firms else ""} ORDER BY companies DESC, name"""
     with conn() as c:
         rows, more = cached(("peps", q, group, firms, page), lambda: paged(c, sql, args, page))
@@ -745,15 +814,33 @@ def peps_page(request: Request, q: str = "", group: str = "", firms: bool = Fals
 
 
 @app.get("/offshore", response_class=HTMLResponse)
-def offshore_page(request: Request):
+def offshore_page(request: Request, money: bool = False):
+    """Три отделни неща: (1) фирми, вписали в ТР офшорна фирма с контрол; (2) собственици и управители от офшорни
+    държави; (3) обекти с адрес в България в изтеклите офшорни досиета (ICIJ). Първо тези с обществени пари."""
+    pub = """(SELECT coalesce(sum(value), 0) FROM contracts WHERE winner_id = {0})
+             + (SELECT coalesce(sum(eu_budget), 0) FROM eu_projects WHERE beneficiary_id = {0})"""
+    only = "WHERE public > 0" if money else ""
+    qm = ",".join("?" * len(analysis.OFFSHORE_COUNTRIES))
+    def load(c):
+        control = c.execute(f"""SELECT * FROM (SELECT l.dst cid, co.name company, o.name offshore, min(l.since) since,
+                                   max(l.until IS NULL) active, {pub.format('l.dst')} public
+                                 FROM links l JOIN entities o ON o.id = l.src JOIN entities co ON co.id = l.dst
+                                 WHERE l.role = 'офшорна фирма с контрол' GROUP BY l.dst, l.src) {only}
+                                ORDER BY public DESC, since DESC LIMIT 500""").fetchall()
+        owners = c.execute(f"""SELECT * FROM (SELECT l.dst cid, co.name company, e.id pid, e.name person, e.kind pkind,
+                                  e.country, l.role, l.since, l.until, {pub.format('l.dst')} public
+                                FROM links l JOIN entities e ON e.id = l.src JOIN entities co ON co.id = l.dst
+                                WHERE e.country IN ({qm}) AND l.dst LIKE 'c:%') {only}
+                               ORDER BY public DESC, until IS NOT NULL, since DESC LIMIT 500""",
+                           list(analysis.OFFSHORE_COUNTRIES)).fetchall()
+        leaks = c.execute("""SELECT e.id, e.name, e.kind, e.country, t.detail,
+                               (SELECT group_concat(m.dst) FROM links m WHERE m.src = e.id AND m.role LIKE '≈%') matches
+                             FROM entities e JOIN tags t ON t.entity_id = e.id AND t.tag = 'Offshore Leaks'
+                             WHERE e.country LIKE '%Bulgaria%' ORDER BY matches IS NULL, e.kind, e.name LIMIT 1000""").fetchall()
+        return dict(control=control, owners=owners, leaks=leaks)
     with conn() as c:
-        tr = c.execute("""SELECT e.id, e.name, group_concat(DISTINCT f.detail) detail FROM flags f
-                          JOIN entities e ON e.id = f.entity_id WHERE f.code = 'offshore' GROUP BY e.id LIMIT 500""").fetchall()
-        icij = c.execute("""SELECT e.id, e.name, e.kind, e.country, t.detail,
-                              (SELECT group_concat(m.dst) FROM links m WHERE m.src = e.id AND m.role LIKE '≈%') matches
-                            FROM entities e JOIN tags t ON t.entity_id = e.id AND t.tag = 'Offshore Leaks'
-                            WHERE e.country LIKE '%Bulgaria%' ORDER BY matches IS NULL, e.name LIMIT 1000""").fetchall()
-    return render(request, "offshore.html", tr=tr, icij=icij)
+        data = cached(("offshore", money), lambda: load(c))  # данните се менят само при внос
+    return render(request, "offshore.html", money=money, **data)
 
 
 # ---------- наблюдение ----------

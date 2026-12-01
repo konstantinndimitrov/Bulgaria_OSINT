@@ -6,14 +6,16 @@
   <title>{% block title %}bulgaria_osint{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=10">
+  <link rel="stylesheet" href="/static/style.css?v=13">
 </head>
 <body>
 {% set path = request.url.path %}
 <aside class="side">
   <a class="brand" href="/"><span class="logo">▚</span> bulgaria<b>_osint</b></a>
+  <button class="burger ghost" type="button" aria-expanded="false" aria-controls="nav" aria-label="Меню"
+    onclick="const o=this.closest('.side').classList.toggle('open');this.setAttribute('aria-expanded',o)"><span></span></button>
   <form class="side-search" action="/search"><input name="q" placeholder="Име, фирма, ЕИК…" aria-label="Търсене"></form>
-  <nav>
+  <nav id="nav">
     {% if anon() %}
     <a href="/search" class="{{ 'on' if path.startswith('/search') }}"><i>⌕</i>Търсене</a>
     <a href="/contracts" class="{{ 'on' if path.startswith('/contracts') }}"><i>€</i>Обществени поръчки</a>

@@ -15,7 +15,7 @@
 {%- endmacro %}
 
 {% macro conf(c) -%}
-{% if c %}<span class="conf c{{ 3 if c >= 100 else (2 if c >= 60 else 1) }}" title="Увереност на съвпадението">{{ '✓ потвърдено' if c >= 100 else c ~ '%' }}</span>{% endif %}
+{% if c is not none %}<span class="conf c{{ 3 if c >= 90 else (2 if c >= 40 else 1) }}" title="Извод за самоличността (без документ никога не е 100%)">{{ '✓ ' if c >= 100 }}{{ LEVEL(c) }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro decide(ext, tr, status) -%}
@@ -23,9 +23,16 @@
   <input type="hidden" name="ext_id" value="{{ ext }}"><input type="hidden" name="tr_id" value="{{ tr }}">
   {% if status %}<span class="muted small">{{ {'confirmed': 'потвърдено', 'rejected': 'отхвърлено'}.get(status, status) }}</span>
     <button class="link" name="status" value="reset" title="Отмени решението">↺</button>
-  {% else %}<button class="ok" name="status" value="confirmed" title="Същото лице е">✓ Същото</button>
+  {% else %}<select name="evidence" aria-label="Доказателство" title="С какво е потвърдено: без доказателство не може">
+      <option value="">— доказателство —</option>{% for e in EVIDENCE %}<option>{{ e }}</option>{% endfor %}</select>
+    <input name="how" placeholder="напр. дело 429/2003, стр. 3" aria-label="Подробности за доказателството" size="16">
+    <button class="ok" name="status" value="confirmed" title="Същото лице е">✓ Същото</button>
     <button class="no" name="status" value="rejected" title="Различни лица">✕ Различно</button>{% endif %}
 </form>
+{%- endmacro %}
+
+{% macro proof(items) -%}
+{% for text, ok, w in items %}<span class="chip {{ 'p-ok' if ok else ('p-no' if ok is sameas false else '') }}" title="{{ 'подкрепя' if ok else ('против' if ok is sameas false else 'няма с какво да се сравни') }}{{ ', силен признак' if w >= 2 }}">{% if w >= 2 %}<b>{% endif %}{{ '✓' if ok else ('✕' if ok is sameas false else '–') }} {{ text }}{% if w >= 2 %}</b>{% endif %}</span>{% endfor %}
 {%- endmacro %}
 
 {% macro uic(id) -%}{% if id.startswith('c:') %}<span class="mono muted">ЕИК {{ id[2:] }}</span>{% endif %}{%- endmacro %}

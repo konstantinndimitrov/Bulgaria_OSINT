@@ -142,7 +142,7 @@ def start_from_lead(conn, lead):
         conn.execute("INSERT OR IGNORE INTO case_items VALUES(?, ?, '', ?)", (cid, eid, now()))
     for m in lead["matches"]:
         add_claim(conn, cid, f"{m['ext_name']} ({m['source']}) е същото лице като {m['tr_name']} от ТР",
-                  f"съвпадение по име, увереност {m['confidence'] or '?'}%", f"/e/{m['tr_id']}", m["ext_id"], m["tr_id"])
+                  f"съвпадение по име: {match.level_name(m['confidence'])}", f"/e/{m['tr_id']}", m["ext_id"], m["tr_id"])
     for f in lead["family"]:
         add_claim(conn, cid, f"{f['an']} и {f['bn']} са роднини ({f['role']})",
                   "извод по фамилия и бащино име; трябва документ или потвърждение")

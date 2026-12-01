@@ -5,68 +5,102 @@ const KIND = { company: "фирма", person: "лице", offshore: "офшор"
 
 function style() {
   const g = { own: css("--own"), mgmt: css("--mgmt"), contract: css("--contract"), match: css("--match"), debt: css("--debt"), donation: css("--donation"), family: css("--family") };
+  const bg = css("--bg"), panel = css("--panel");
   return [
     { selector: "node", style: {
       label: "data(label)", color: css("--text"), "font-size": 11, "font-family": "IBM Plex Sans, sans-serif",
-      "text-valign": "bottom", "text-margin-y": 5, "text-wrap": "ellipsis", "text-max-width": 160, "min-zoomed-font-size": 7,
-      "text-outline-color": css("--bg"), "text-outline-width": 2, width: 20, height: 20, "background-color": css("--person") } },
-    { selector: "node[kind = 'company']", style: { shape: "round-rectangle", "background-color": css("--company"), width: 24, height: 18 } },
-    { selector: "node[kind = 'offshore']", style: { shape: "diamond", "background-color": css("--offshore"), width: 24, height: 24 } },
-    { selector: "node[kind = 'party']", style: { shape: "hexagon", "background-color": css("--party"), width: 28, height: 28 } },
-    { selector: "node[tags *= 'ПЕП']", style: { "background-color": css("--pep"), shape: "star", width: 28, height: 28 } },
+      "text-valign": "bottom", "text-halign": "center", "text-margin-y": 6, "text-wrap": "ellipsis", "text-max-width": 150,
+      "min-zoomed-font-size": 8, "text-background-color": bg, "text-background-opacity": 0.78, "text-background-padding": 2,
+      "text-background-shape": "roundrectangle",
+      width: "data(size)", height: "data(size)", "background-color": css("--person"),
+      "border-width": 2, "border-color": panel, "transition-property": "opacity, border-width", "transition-duration": "150ms" } },
+    { selector: "node[kind = 'company']", style: { shape: "round-rectangle", "background-color": css("--company"), height: "mapData(size, 16, 48, 13, 34)" } },
+    { selector: "node[kind = 'offshore']", style: { shape: "diamond", "background-color": css("--offshore") } },
+    { selector: "node[kind = 'party']", style: { shape: "hexagon", "background-color": css("--party") } },
+    { selector: "node[tags *= 'ПЕП']", style: { "background-color": css("--pep"), shape: "star" } },
     { selector: "node[score >= 4]", style: { "border-width": 3, "border-color": css("--danger") } },
-    { selector: "node[?hl]", style: { "border-width": 4, "border-color": css("--accent"), width: 32, height: 32, "font-weight": 600, "font-size": 13 } },
-    { selector: "node:selected", style: { "overlay-color": css("--accent"), "overlay-opacity": 0.25, "overlay-padding": 6 } },
+    { selector: "node[?hl]", style: { "border-width": 4, "border-color": css("--accent"), "font-weight": 600, "font-size": 13,
+      "underlay-color": css("--accent"), "underlay-opacity": 0.18, "underlay-padding": 8, "underlay-shape": "ellipse", "z-index": 10 } },
+    { selector: "node:selected", style: { "overlay-color": css("--accent"), "overlay-opacity": 0.22, "overlay-padding": 6 } },
     { selector: "edge", style: {
-      width: 1.6, "curve-style": "bezier", "target-arrow-shape": "triangle", "arrow-scale": 0.8,
-      label: "data(label)", "font-size": 9, color: css("--muted"), "text-rotation": "autorotate", "min-zoomed-font-size": 9,
-      "text-outline-color": css("--bg"), "text-outline-width": 2, "line-color": g.mgmt, "target-arrow-color": g.mgmt } },
+      width: "mapData(n, 1, 4, 1.4, 3.2)", "curve-style": "bezier", "control-point-step-size": 30,
+      "target-arrow-shape": "triangle", "arrow-scale": 0.7, opacity: 0.7, label: "",
+      "font-size": 9, color: css("--text"), "text-rotation": "autorotate", "text-background-color": bg,
+      "text-background-opacity": 0.85, "text-background-padding": 2, "text-background-shape": "roundrectangle",
+      "line-color": g.mgmt, "target-arrow-color": g.mgmt } },
     ...Object.entries(g).map(([k, c]) => ({ selector: `edge[group = '${k}']`, style: { "line-color": c, "target-arrow-color": c } })),
-    { selector: "edge[group = 'match']", style: { "line-style": "dotted", width: 2.5, "target-arrow-shape": "none" } },
-    { selector: "edge[group = 'family']", style: { "line-style": "dashed", width: 2 } },
-    { selector: "edge[confidence < 60]", style: { opacity: 0.55 } },
-    { selector: "edge[until]", style: { "line-style": "dashed", opacity: 0.45 } },
-    { selector: ".faded", style: { opacity: 0.12 } },
+    { selector: "edge[group = 'match']", style: { "line-style": "dotted", width: 2.2, "target-arrow-shape": "none" } },
+    { selector: "edge[group = 'family']", style: { "line-style": "dashed", width: 1.8, "target-arrow-shape": "none" } },
+    { selector: "edge[confidence < 60]", style: { opacity: 0.45 } },
+    { selector: "edge[until]", style: { "line-style": "dashed", opacity: 0.35 } },
+    // надписът на връзката – само при посочване или избор: иначе графът е нечетим
+    { selector: "edge.show, edge:selected", style: { label: "data(label)", opacity: 1, "z-index": 20 } },
+    { selector: ".faded", style: { opacity: 0.1, "text-opacity": 0 } },
   ];
 }
 
 const BIG = 300;  // над толкова обекта: бърза подредба и рисуване без надписи по връзките
 const FCOSE = typeof cytoscapeFcose !== "undefined" && (cytoscape.use(cytoscapeFcose), true);
 
-function layout(cy, fit = true) {
-  const n = cy.nodes().length, hl = cy.nodes("[?hl]");
-  if (hl.length === 1 && n > 14 && n <= BIG) {  // един център: концентрични кръгове по разстояние от него
-    const d = cy.elements().dijkstra(hl[0]);
-    cy.layout({ name: "concentric", fit, padding: 30, minNodeSpacing: 26, avoidOverlap: true, levelWidth: () => 1,
-      concentric: (node) => 10 - Math.min(d.distanceTo(node), 9) }).run();
-    return;
+// няколко роли между едни и същи двама (управител + собственик) стават една по-дебела връзка
+function mergeEdges(elements) {
+  const nodes = elements.filter((e) => !e.data.source), merged = new Map(), deg = new Map();
+  for (const e of elements.filter((x) => x.data.source)) {
+    const key = e.data.source + ">" + e.data.target, m = merged.get(key);
+    if (!m) { merged.set(key, { ...e, data: { ...e.data, n: 1, parts: [e.data] } }); continue; }
+    m.data.parts.push(e.data);
+    m.data.n += 1;
+    if (!m.data.label.split(" · ").includes(e.data.label)) m.data.label += " · " + e.data.label;
+    if (!e.data.until) m.data.until = null;  // поне една действаща роля: връзката е действаща
   }
-  if (n <= 14) {
-    cy.layout({ name: "breadthfirst", roots: hl.length ? "node[?hl]" : undefined, spacingFactor: 1.35, padding: 40, fit }).run();
-    return;
-  }
-  // fcose: спектрална начална подредба, десетки пъти по-бърза от cose при хиляди обекти
-  cy.layout(FCOSE
-    ? { name: "fcose", quality: n > BIG ? "draft" : "default", animate: false, fit, padding: 30, randomize: true,
-        nodeRepulsion: () => 9000, idealEdgeLength: () => 90, nodeSeparation: 60, packComponents: true }
-    : { name: "cose", animate: false, fit, padding: 30, nodeRepulsion: () => 9000, idealEdgeLength: () => 90,
-        gravity: 0.3, numIter: n > BIG ? 200 : 1500, nodeOverlap: 12, randomize: true }).run();
+  for (const e of merged.values()) for (const id of [e.data.source, e.data.target]) deg.set(id, (deg.get(id) || 0) + 1);
+  // размерът расте с броя връзки: централните обекти се виждат веднага
+  const sized = nodes.map((n) => ({ ...n, data: { ...n.data, size: n.data.hl ? 40 : Math.min(46, 16 + 5 * Math.sqrt(deg.get(n.data.id) || 0)) } }));
+  return [...sized, ...merged.values()];
 }
 
+function layout(cy, fit = true) {
+  const n = cy.nodes().length, hl = cy.nodes("[?hl]");
+  if (n <= 3) { cy.layout({ name: "grid", fit, padding: 60, avoidOverlap: true }).run(); return; }
+  const opts = FCOSE
+    ? { name: "fcose", quality: n > BIG ? "draft" : "proof", animate: false, fit, padding: 40, randomize: true,
+        nodeRepulsion: (node) => 4500 + 900 * node.degree(), idealEdgeLength: (e) => (e.data("group") === "contract" ? 140 : 85),
+        edgeElasticity: 0.4, gravity: 0.2, gravityRange: 3.0, nodeSeparation: 80, packComponents: true, tile: true,
+        // един център: остава в средата, останалите се подреждат около него
+        fixedNodeConstraint: hl.length === 1 && n <= BIG ? [{ nodeId: hl[0].id(), position: { x: 0, y: 0 } }] : undefined }
+    : { name: "cose", animate: false, fit, padding: 40, nodeRepulsion: () => 9000, idealEdgeLength: () => 90,
+        gravity: 0.3, numIter: n > BIG ? 200 : 1500, nodeOverlap: 12, randomize: true };
+  cy.layout(opts).run();
+}
+
+function focus(cy, node) {
+  cy.elements().addClass("faded").removeClass("show");
+  node.closedNeighborhood().removeClass("faded");
+  node.connectedEdges().addClass("show");
+}
+
+function unfocus(cy) { cy.elements().removeClass("faded show"); }
+
 function draw(container, elements) {
+  elements = mergeEdges(elements);
   const big = elements.filter((el) => !el.data.source).length > BIG;
   const st = style();
-  // голям граф: прави връзки без надписи (надписът е при клик) и без прерисуване на връзките при местене
-  if (big) st.push({ selector: "edge", style: { "curve-style": "haystack", label: "", "target-arrow-shape": "none", width: 1 } });
+  // голям граф: прави връзки без стрелки и без прерисуване на връзките при местене
+  if (big) st.push({ selector: "edge", style: { "curve-style": "haystack", "target-arrow-shape": "none", width: 1 } });
   st.push({ selector: "node[more > 0]", style: { "border-width": 2, "border-style": "dashed", "border-color": css("--accent") } });
   const cy = cytoscape({ container, elements, style: st, minZoom: 0.02, maxZoom: 2.5, wheelSensitivity: 0.25,
     hideEdgesOnViewport: big, textureOnViewport: big, pixelRatio: big ? 1 : "auto" });
   layout(cy);
-  if (cy.zoom() > 1.6) { cy.zoom(1.6); cy.center(); }
+  if (cy.zoom() > 1.4) { cy.zoom(1.4); cy.center(); }
   const info = $("#node-info");
-  cy.on("tap", "node", (e) => showNode(cy, e.target, info));
+  let pinned = false;  // след клик фокусът остава, докато не се кликне на празно
+  cy.on("mouseover", "node", (e) => { if (!pinned) focus(cy, e.target); });
+  cy.on("mouseout", "node", () => { if (!pinned) unfocus(cy); });
+  cy.on("mouseover", "edge", (e) => e.target.addClass("show"));
+  cy.on("mouseout", "edge", (e) => { if (!pinned) e.target.removeClass("show"); });
+  cy.on("tap", "node", (e) => { pinned = true; focus(cy, e.target); showNode(cy, e.target, info); });
   cy.on("tap", "edge", (e) => showEdge(e.target, info));
-  cy.on("tap", (e) => { if (e.target === cy && info) { info.hidden = true; cy.elements().removeClass("faded"); } });
+  cy.on("tap", (e) => { if (e.target === cy) { pinned = false; unfocus(cy); if (info) info.hidden = true; } });
   cy.on("dbltap", "node", (e) => { location.href = "/e/" + encodeURIComponent(e.target.id()); });
   return cy;
 }
@@ -97,14 +131,14 @@ async function showNode(cy, node, info) {
 
 function showEdge(edge, info) {
   if (!info) return;
-  const d = edge.data();
+  const parts = edge.data("parts") || [edge.data()];
   info.hidden = false;
   info.innerHTML = `<button class="close link" aria-label="Затвори">✕</button>
-    <h3>${esc(d.label)}</h3>
     <p class="small">${esc(edge.source().data("label"))} → ${esc(edge.target().data("label"))}</p>
-    <p class="mono small">${esc(d.since || "?")} – ${esc(d.until || "действаща")}</p>
-    ${d.note ? `<p class="small">${esc(d.note)}</p>` : ""}
-    <p class="mono muted small">${esc(d.doc)}</p>`;
+    ${parts.map((d) => `<h3>${esc(d.label)}</h3>
+      <p class="mono small">${esc(d.since || "?")} – ${esc(d.until || "действаща")}</p>
+      ${d.note ? `<p class="small">${esc(d.note)}</p>` : ""}
+      <p class="mono muted small">${esc(d.doc)}</p>`).join("")}`;
   $(".close", info).onclick = () => { info.hidden = true; };
 }
 
@@ -117,7 +151,7 @@ async function expand(cy, id) {
   if (!r.ok) return;
   const { elements } = await r.json();
   const fresh = elements.filter((el) => !cy.getElementById(el.data.id).length);
-  fresh.forEach((el) => { if (!el.data.source) el.data.hl = false; });
+  fresh.forEach((el) => { if (el.data.source) el.data.n = 1; else Object.assign(el.data, { hl: false, size: 22 }); });
   const origin = cy.getElementById(id).position();
   cy.add(fresh.filter((el) => !el.data.source).map((el) => ({ ...el, position: { x: origin.x + Math.random() * 80 - 40, y: origin.y + Math.random() * 80 - 40 } })));
   cy.add(fresh.filter((el) => el.data.source));

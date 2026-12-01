@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import zipfile
 
 from bgosint import (analysis, casework, cik, db, declarations, donations, eop, eufunds, geo, graph, ingest_tr, isun, media,
-                     nlp, ocr, opensanctions, leads, ministers, parliament, subsidies, ted, users)
+                     match, nlp, ocr, opensanctions, leads, ministers, parliament, subsidies, ted, users)
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -67,6 +67,9 @@ def conn(tmp_path):
     declarations.import_year(c, "2025", FIX / "kpk")
     opensanctions.import_sanctions(c, FIX / "sanctions.csv")
     opensanctions.import_positions(c, FIX / "bg_parliament.ftm.json")
+    # флаговете ползват само „потвърдено“/„много вероятно“: тук самоличността е потвърдена от журналист
+    for ext, tr in (("os:NK-1", "p:hashC"), ("os:Q3", "p:hashP"), ("don:георги новов новов", "p:hashC")):
+        match.decide(c, ext, tr, "confirmed", "документ от регистър: тест")
     db.reindex(c)
     analysis.run(c)
     return c
@@ -169,14 +172,89 @@ def test_confidence_and_decisions(conn):
     assert match.score("ИВАН ПЕТРОВ ИВАНОВ", 1) > match.score("ИВАН ПЕТРОВ ИВАНОВ", 4) > match.score("ИВАН ПЕТРОВ ИВАНОВ", 20)
     assert match.score("ИВАН ИВАНОВ", 1) < match.score("ИВАН ПЕТРОВ ИВАНОВ", 1)
     link = lambda: conn.execute("SELECT confidence FROM links WHERE src='os:Q1' AND dst='p:hashB'").fetchone()  # noqa: E731
-    assert link()["confidence"] == 45  # уникално, но само две имена: слабо съвпадение
-    assert conn.execute("SELECT confidence FROM links WHERE src='os:Q3'").fetchone()[0] == 85  # уникално пълно име
+    assert link()["confidence"] == 60  # уникално, но само две имена: „възможно“
+    assert link()["confidence"] < match.STRONG  # не влиза във флаговете и следите
+    assert conn.execute("SELECT confidence FROM links WHERE src='os:Q3'").fetchone()[0] == 100  # потвърдено в fixture-а
     match.decide(conn, "os:Q1", "p:hashB", "rejected")
     assert link() is None
     opensanctions.import_csv(conn, FIX / "bg_parliament.csv", "bg_parliament")  # повторен импорт
     assert link() is None  # отхвърленото не се връща
     match.decide(conn, "os:Q1", "p:hashB", "confirmed")
     assert link()["confidence"] == 100
+
+
+def test_identity_levels():
+    s = lambda ok, w: ("x", ok, w)  # noqa: E731
+    assert match.classify([s(True, 2), s(True, 2), s(False, 1)])[:2] == (90, "много вероятно")
+    assert match.classify([s(True, 2), s(True, 1)])[:2] == (60, "възможно")  # само името и слаб признак
+    assert match.classify([s(True, 2), s(True, 2), s(False, 2)])[:2] == (30, "съмнително")  # силно ✕ надделява
+    assert match.classify([s(True, 2), s(False, 3)])[1] == "различни лица"  # напр. различна рождена дата
+    assert match.classify([s(True, 2)], decision="rejected")[1] == "различни лица"
+    assert match.classify([s(False, 2)], decision="confirmed")[:2] == (100, "потвърдено")
+    assert match.classify([s(True, 2)], documented=True)[0] == 100
+    assert match.classify([s(True, 2), s(True, 2), s(True, 2)])[0] < 100  # без документ никога 100
+    assert match.level_name(90) == "много вероятно" and match.level_name(60) == "възможно"
+
+
+def test_identity_evidence(conn):
+    def person(eid, name, address=None):
+        db.upsert_entity(conn, eid, "person", name, "тест", address=address)
+    link = lambda ext, tr: conn.execute("INSERT INTO links VALUES(?, ?, ?, '', NULL, 'тест', NULL, '', 50)",  # noqa: E731
+                                        (ext, tr, match.MATCH_ROLE))
+    level = lambda ext, tr: match.assess(conn, ext, tr)[1]  # noqa: E731
+    # съименници: 4 лица в ТР със същото име -> силно ✕
+    for i in range(4):
+        person(f"p:dim{i}", "ДИМО ДИМОВ ДИМОВ")
+    person("os:D", "ДИМО ДИМОВ ДИМОВ")
+    link("os:D", "p:dim0")
+    assert ("съименници в ТР: 3", False, 2) in match.evidence(conn, "os:D", "p:dim0")
+    assert level("os:D", "p:dim0") == "съмнително"
+    # община: фирмата е в Банско; кандидатура в Банско -> много вероятно, в далечна Варна -> противоречие
+    conn.executemany("INSERT OR REPLACE INTO places VALUES(?, ?, ?, ?)",
+                     [("банско", "Банско", 41.84, 23.49), ("варна", "Варна", 43.21, 27.91)])
+    db.upsert_entity(conn, "c:999999999", "company", "ЗЕТА ЕООД", "тест", address="гр. Банско")
+    conn.execute("INSERT OR REPLACE INTO company_place VALUES('c:999999999', 'банско')")
+    conn.executemany("INSERT OR REPLACE INTO company_place VALUES(?, 'софия')", [(f"c:s{i}",) for i in range(100)])  # Банско е малко
+    person("p:zz", "ЗАХАРИ ЗАХАРИЕВ ЗАХАРИЕВ")
+    conn.execute("INSERT INTO links VALUES('p:zz', 'c:999999999', 'управител', '2015-01-01', NULL, 'ТР', NULL, '', NULL)")
+    person("cik:1:z", "ЗАХАРИ ЗАХАРИЕВ ЗАХАРИЕВ", "община Банско")
+    person("cik:2:z", "ЗАХАРИ ЗАХАРИЕВ ЗАХАРИЕВ", "община Варна")
+    link("cik:1:z", "p:zz")
+    link("cik:2:z", "p:zz")
+    assert level("cik:1:z", "p:zz") == "много вероятно"  # единствен с пълното име + фирма в общината
+    ev = match.evidence(conn, "cik:2:z", "p:zz")
+    assert ("друга кандидатура със същото име в община Банско", False, 2) in ev
+    assert level("cik:2:z", "p:zz") == "съмнително"
+    # възраст: роля в ТР отпреди пълнолетие спрямо публикуваната рождена дата
+    person("os:Y", "ЗАХАРИ ЗАХАРИЕВ ЗАХАРИЕВ")
+    conn.execute("INSERT INTO tags VALUES('os:Y', 'ПЕП', 'народен представител роден(а) 2001-05-05', 'тест')")
+    link("os:Y", "p:zz")
+    assert any("преди пълнолетие" in t and ok is False for t, ok, _ in match.evidence(conn, "os:Y", "p:zz"))
+    # reassess записва нивото и причините
+    match.reassess(conn)
+    r = conn.execute("SELECT confidence, note FROM links WHERE src='cik:1:z'").fetchone()
+    assert r["confidence"] == 90 and r["note"].startswith("най-вероятно същото лице: ✓")
+
+
+def test_common_name_in_big_city(conn):
+    """Единствен в ТР с често име и фирма в голям град: не стига за „много вероятно“."""
+    for i in range(40):  # „Иван“, „Иванов“ и „Иванов“ са чести поотделно
+        db.upsert_entity(conn, f"p:a{i}", "person", f"ИВАН ИВАНОВ ПЕТРОВ{i}", "тест")
+        db.upsert_entity(conn, f"p:b{i}", "person", f"ГЕОРГИ{i} ИВАНОВ ИВАНОВ", "тест")
+        db.upsert_entity(conn, f"p:c{i}", "person", f"ИВАН ПЕТРОВ{i} ИВАНОВ", "тест")
+        conn.execute("INSERT OR REPLACE INTO company_place VALUES(?, 'варна')", (f"c:v{i}",))  # много фирми във Варна
+    conn.execute("INSERT OR REPLACE INTO places VALUES('варна', 'Варна', 43.21, 27.91)")
+    db.upsert_entity(conn, "c:888888888", "company", "ЕТА ЕООД", "тест", address="гр. Варна")
+    conn.execute("INSERT OR REPLACE INTO company_place VALUES('c:888888888', 'варна')")
+    db.upsert_entity(conn, "p:ii", "person", "ИВАН ИВАНОВ ИВАНОВ", "тест")
+    conn.execute("INSERT INTO links VALUES('p:ii', 'c:888888888', 'управител', '2015-01-01', NULL, 'ТР', NULL, '', NULL)")
+    db.upsert_entity(conn, "cik:3:i", "person", "ИВАН ИВАНОВ ИВАНОВ", "тест", address="община Варна")
+    match._names.clear()  # честотите на имената се пазят за процеса
+    assert match.expected_namesakes(conn, "ИВАН ИВАНОВ ИВАНОВ") > 1
+    ev = match.evidence(conn, "cik:3:i", "p:ii")
+    assert ("единствен с това име в ТР", True, 1) in ev  # свален до слаб
+    assert any(t.startswith("често име в голям град") and ok is False for t, ok, _ in ev)
+    assert match.assess(conn, "cik:3:i", "p:ii")[1] == "възможно"
 
 
 def test_family_and_procurement_flags(conn):
@@ -217,6 +295,27 @@ def test_kpk_declaration_confirms_identity(conn):
     assert conn.execute("SELECT 1 FROM links WHERE src='kpk:мария иванова новова' AND dst='kpk:георги новов новов' "
                         "AND role='декларира участие на'").fetchone()
     assert "declared" in {r[0] for r in conn.execute("SELECT code FROM flags WHERE entity_id='c:444444444'")}
+
+
+def test_kpk_namesakes_stay_apart(conn, tmp_path):
+    """Двама души с еднакво име (различен GUID в КПК) са две лица; старият слят запис изчезва."""
+    a, b = "AAAAAAAA-0000-0000-0000-000000000001", "BBBBBBBB-0000-0000-0000-000000000002"
+    inst = lambda i, f: (f'<Institution Name="{i}"><Person><Name>Стефан Димитров Димитров</Name><Position>'  # noqa: E731
+                         f'<Name>Длъжност</Name><Declaration><xmlFile>{f}</xmlFile></Declaration></Position></Person></Institution>')
+    d = tmp_path / "2025"
+    d.mkdir()
+    (d / "list.xml").write_text(f'<root><Category Name="К">{inst("Посолство", a + "1.xml")}{inst("Димитровград", b + "2.xml")}'
+                                '</Category></root>', "utf-8")
+    for f in (a + "1.xml", b + "2.xml"):
+        (d / f).write_bytes((FIX / "kpk" / "2025" / "TEST-1.xml").read_bytes())
+    db.upsert_entity(conn, "kpk:стефан димитров димитров", "person", "Стефан Димитров Димитров", "КПК")  # слят от стар внос
+    conn.execute("INSERT INTO tags VALUES('kpk:стефан димитров димитров', 'ПЕП', 'стара слята длъжност', 'КПК')")
+    declarations.import_year(conn, "2025", tmp_path)
+    ids = {r[0] for r in conn.execute("SELECT entity_id FROM tags WHERE detail LIKE 'Длъжност, %'")}
+    assert ids == {f"kpk:стефан димитров димитров|{a}", f"kpk:стефан димитров димитров|{b}"}
+    assert not conn.execute("SELECT 1 FROM entities WHERE id = 'kpk:стефан димитров димитров'").fetchone()
+    assert conn.execute(f"SELECT detail FROM tags WHERE entity_id = 'kpk:стефан димитров димитров|{b}'").fetchone()[0] \
+        == "Длъжност, Димитровград (2025)"
 
 
 def test_national_procurement_dedupes_ted(conn):
@@ -272,6 +371,7 @@ def test_isun_cik_subsidies(conn, tmp_path):
     with zipfile.ZipFile(tmp_path / "mi.zip", "w") as z:
         z.writestr("ОС/local_candidates_29.10.2023.txt", CIK_CANDIDATES)
     cik.run(conn, tmp_path / "mi.zip")
+    match.decide(conn, "cik:101:георги новов новов", "p:hashC", "confirmed", "документ от регистър: тест")
     (tmp_path / "2025-Видин.csv").write_bytes(DFZ_CSV)
     subsidies.import_csv(conn, tmp_path / "2025-Видин.csv", 2025)
     analysis.run(conn)
@@ -303,6 +403,7 @@ MP_PROFILE = {  # реална структура на /api/v1/mp-profile (съ�
 def test_parliament(conn):
     assert parliament.store(conn, [MP_PROFILE]) == 1
     assert conn.execute("SELECT dst FROM links WHERE src='ns:9001' AND role LIKE '≈%'").fetchone()[0] == "p:hashC"
+    match.decide(conn, "ns:9001", "p:hashC", "confirmed", "документ от регистър: тест")
     assert conn.execute("SELECT end FROM positions WHERE entity_id='ns:9001'").fetchone()[0] == "2026-03-26"
     assert conn.execute("SELECT 1 FROM events WHERE entity_id='ns:9001' AND kind='bill'").fetchone()
     analysis.run(conn)
@@ -370,6 +471,14 @@ def test_web(conn, tmp_path, monkeypatch):
     assert conn.execute("SELECT detail FROM audit WHERE target='rigging:c:111111111'").fetchone()[0] == "скучно"
     w.post("/leads/restore", data={"key": "rigging:c:111111111"})
     assert "rigging:c:111111111" in w.get("/leads").text
+    # потвърждение само с доказателство; признаците за самоличност се показват
+    assert "три имена" in w.get("/matches").text or "имена" in w.get("/matches").text
+    assert w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "confirmed"}).status_code == 400
+    assert w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "confirmed",
+                                         "evidence": "друго (описано)"}).status_code == 400
+    w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "confirmed",
+                                  "evidence": "отговор по ЗДОИ", "how": "писмо 123"})
+    assert conn.execute("SELECT note FROM match_decisions WHERE ext_id='os:Q1'").fetchone()[0] == "отговор по ЗДОИ: писмо 123"
     r = w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "rejected"})
     assert r.status_code == 200 and not conn.execute("SELECT 1 FROM links WHERE src='os:Q1' AND dst='p:hashB'").fetchone()
     for url in ["/map", "/api/map", "/media", "/sanctions", "/declarations", "/audit", "/e/c:111111111",
@@ -380,6 +489,11 @@ def test_web(conn, tmp_path, monkeypatch):
     life = w.get("/life/c:111111111").text
     assert "събития" in life and "<li><time>" in life
     assert w.get("/peps", params={"group": "mp", "firms": 1, "q": "представител"}).status_code == 200
+    # лице с няколко категории: един ред, всички категории в него
+    conn.execute("INSERT INTO tags VALUES('kpk:георги новов новов', 'ПЕП', 'Председател, ПАРТИЯ ТЕСТ (2026)', 'КПК')")
+    conn.commit()
+    peps = w.get("/peps", params={"q": "новов"}).text
+    assert peps.count('href="/e/kpk%3A') == 1 and "Председател, ПАРТИЯ ТЕСТ" in peps and "51-во Народно събрание" in peps
     for url in ["/flags?page=2", "/peps?page=2", "/declarations?page=2", "/matches?page=2", "/leads?page=2"]:
         assert w.get(url).status_code == 200, url
     assert conn.execute("SELECT count(*) FROM audit WHERE target='/match/decide'").fetchone()[0] >= 1
@@ -440,7 +554,7 @@ def test_leads(conn):
     lead = found["politics_money:c:222222222"]  # ПЕП по име + еврофондове
     assert lead["amount"] > 0 and "БЕТА ХОЛДИНГ ГРУП" in lead["sentence"] and "еврофондове" in lead["sentence"]
     assert any(e["url"] for e in lead["evidence"])  # доказателство с линк (Kohesio)
-    assert any(m["tr_id"] == "p:hashB" for m in lead["matches"])  # ≈ ПЕТЪР ПРИМЕРОВ, за потвърждаване
+    assert not any(m["tr_id"] == "p:hashB" for m in lead["matches"])  # ≈ ПЕТЪР ПРИМЕРОВ е само „възможно“: не влиза
     assert "rigging:c:111111111" in found
     assert all(l["amount"] for l in found.values() if l["story"] in ("politics_money", "fast_money", "offshore_money"))
     assert "ГЕОРГИ НОВОВ НОВОВ има връзка" in found["sanctions:p:hashC"]["sentence"]  # лице: без „фирмата“
@@ -459,6 +573,8 @@ def test_leads(conn):
 
 
 def test_case_workspace(conn):
+    # „много вероятно“, но непотвърдено: влиза в следата и става задължително твърдение в казуса
+    conn.execute("UPDATE links SET confidence = 90 WHERE src = 'os:Q1' AND dst = 'p:hashB'")
     cid = casework.start_from_lead(conn, leads.get(conn, "politics_money:c:222222222"))
     assert casework.start_from_lead(conn, leads.get(conn, "politics_money:c:222222222")) == cid  # не дублира
     case = conn.execute("SELECT * FROM cases WHERE id=?", (cid,)).fetchone()
@@ -575,3 +691,89 @@ def test_cais_links(conn, monkeypatch):
     conn.execute("INSERT INTO contracts(id, notice, url) VALUES('eop:t:1', '00001-2024-0001', NULL)")
     eop.cais_links(conn, workers=1)
     assert conn.execute("SELECT url FROM contracts WHERE id='eop:t:1'").fetchone()[0] == "https://app.eop.bg/today/4242"
+
+
+def test_kpk_changes_year_over_year(conn):
+    """2025: дял в Бета (лично) и в Делта (съпругата). 2026: Бета е прехвърлена, нов дял в Гама; в ТР сега Бета е
+    на човек със същата фамилия -> флаг и следа, но само като ≈ по име."""
+    declarations.import_year(conn, "2026", FIX / "kpk")
+    oid = "kpk:георги новов новов"
+    assert {r[0] for r in conn.execute("SELECT year FROM kpk_filings WHERE official_id=?", (oid,))} == {"2025", "2026"}
+    db.upsert_entity(conn, "p:novov2", "person", "Петър Георгиев Новов", "ТР")
+    conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES('p:novov2', 'c:222222222', 'съдружник', '2025-06-01', 'ТР')")
+    ch = declarations.changes(conn, oid)
+    kinds = {(c["kind"], c["company"]) for c in ch}
+    assert (declarations.MOVED, "БЕТА ХОЛДИНГ ГРУП АД") in kinds
+    assert (declarations.NEW, "ГАМА ТЕСТ ООД") in kinds
+    assert not any(c["company"] == "ДЕЛТА ТЕСТ ЕООД" for c in ch)  # непроменен дял
+    assert not any(c["kind"] == declarations.GONE and c["company"].startswith("БЕТА") for c in ch)  # вече е „прехвърлен“
+    beta = next(c for c in ch if c["kind"] == declarations.MOVED)
+    assert [o["name"] for o in beta["relative"]] == ["Петър Георгиев Новов"]
+    from bgosint import schemes
+    found = []
+    schemes.kpk_stake_relative(conn, lambda eid, code, detail, w: found.append((eid, code, detail)))
+    assert found and found[0][:2] == ("c:222222222", "kpk_stake_relative") and "≈" in found[0][2]
+    assert declarations.changes(conn, company="c:222222222")
+
+
+def test_kpk_changes_page(conn, monkeypatch):
+    declarations.import_year(conn, "2026", FIX / "kpk")
+    db.upsert_entity(conn, "p:novov2", "person", "Петър Георгиев Новов", "ТР")
+    conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES('p:novov2', 'c:222222222', 'съдружник', '2025-06-01', 'ТР')")
+    conn.commit()
+    monkeypatch.setenv("BGOSINT_DB", conn.execute("PRAGMA database_list").fetchone()["file"])
+    from bgosint.app import app
+    w = TestClient(app)
+    html = w.get("/e/kpk:георги новов новов").text
+    assert "Промени по години" in html and "ГАМА ТЕСТ ООД" in html and "Петър Георгиев Новов" in html
+    assert "kpk-orbit" in html and "\"2026\"" in html
+    company = w.get("/e/c:222222222").text
+    assert "Собственици и управа по години" in company and "kpk-orbit" in company and "Декларации пред КПК" in company
+
+
+def test_financial_statement_on_demand(conn, monkeypatch):
+    """Годишният отчет: списъкът идва от портала на АВ, документът се сваля при поискване, стойностите са с доказателство."""
+    from bgosint import financials, schemes
+    blk = ("<div><p class='field-text'>Годишен финансов отчет<br/>Година: {y}г.<br /><a href='DocumentAccess/TOK{y}' "
+           "target='_blank'><i class='x'></i>Годишен финансов отчет</a><br/>Дата на обявяване: 01.07.{a} г. 10:00:00</p></div>")
+    deeds = {"sections": [{"subDeeds": [{"groups": [{"fields": [{"fieldIdent": "10019B", "htmlData":
+             blk.format(y=2023, a=2024) + blk.format(y=2024, a=2025) + blk.replace("Годишен финансов отчет</a>",
+             "Одиторски доклад</a>").format(y=2024, a=2025)}]}]}]}]}
+    docs = financials.latest(financials.statements(deeds))
+    assert [(d["year"], d["token"]) for d in docs] == [("2024", "TOK2024")]
+    text = ("ОТЧЕТ ЗА ПРИХОДИТЕ И РАЗХОДИТЕ (хил. лв.)\n4. Разходи за персо-\nнала 0\n"
+            "Общо разходи: Общо приходи:\n3+4 + 5 +6 814 1+2 1516\n")
+    r = financials.parse(text)
+    assert r["revenue"] == 1516 and r["staff_costs"] == 0 and r["unit"] == "хил. лв." and round(r["revenue_eur"]) == 775118
+    assert financials.parse("Средносписъчен брой на персонала: 2 души")["employees"] == 2
+    assert financials.parse("Декларация по чл. 38, ал. 9, т. 2 от Закона за счетоводството")["no_activity"]
+    monkeypatch.setattr(financials.tr_portal, "fetch", lambda uic: deeds)
+    monkeypatch.setattr(financials, "download", lambda tok: ("otchet.txt", text.encode()))
+    monkeypatch.setenv("BGOSINT_DB", conn.execute("PRAGMA database_list").fetchone()["file"])
+    from bgosint.app import app
+    w = TestClient(app)
+    conn.execute("INSERT INTO contracts(id, notice, buyer_id, buyer_name, winner_id, winner_name, value, date, bids, title) "
+                 "VALUES('fs1', 'fsn', 'b:x', 'ОБЩИНА ТЕСТ', 'c:333333333', 'ГАМА', 250000, '2025-03-01', 1, 'Ремонт')")
+    conn.commit()
+    w.post("/e/c:333333333/financials")
+    row = conn.execute("SELECT * FROM financials WHERE company_id='c:333333333'").fetchone()
+    assert row["year"] == "2024" and row["revenue"] == 1516
+    assert True and "TOK2024" in row["docs"]
+    flag = conn.execute("SELECT detail FROM flags WHERE entity_id='c:333333333' AND code='small_staff'").fetchone()
+    assert flag and "нула разходи за персонал" in flag[0]
+    found = []
+    schemes.small_staff(conn, lambda *a: found.append(a))
+    assert found
+    html = w.get("/e/c:333333333").text
+    assert "Годишен отчет 2024" in html and "api/Documents/TOK2024" in html
+
+
+def test_tr_timeline(conn):
+    """Фирмата по години според ТР: кой е вътре в края на всяка година, кой влиза и кой излиза."""
+    conn.execute("INSERT INTO links(src, dst, role, since, until, source) VALUES('p:hashA', 'c:333333333', 'управител', '2022-03-01', '2024-05-01', 'ТР')")
+    conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES('p:hashB', 'c:333333333', 'едноличен собственик', '2023-01-10', 'ТР')")
+    years, changes = graph.timeline(conn, "c:333333333", today="2025-06-01")
+    ids = {y: {p["id"] for p in ps if p["id"] in ("p:hashA", "p:hashB")} for y, ps in years.items()}
+    assert ids["2022"] == {"p:hashA"} and ids["2023"] == {"p:hashA", "p:hashB"} and ids["2025"] == {"p:hashB"}
+    assert next(p for p in years["2025"] if p["id"] == "p:hashB")["group"] == "own"
+    assert {(c["year"], c["kind"]) for c in changes if c["holder_id"] == "p:hashA"} == {("2024", "излиза")}  # 2022 е първата година: няма с какво да се сравни

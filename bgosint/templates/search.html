@@ -15,7 +15,14 @@
   {% for r in results %}
   <tr><td>{{ m.ent(r.id, r.name, r.kind, r.score) }}</td><td>{{ m.uic(r.id) }} {% if r.legal_form %}<span class="muted">{{ r.legal_form }}</span>{% endif %}</td>
     <td class="muted small">{{ r.address or r.country or '' }}</td><td class="muted small">{{ r.source }}</td></tr>
-  {% else %}<tr><td>Няма резултати за „{{ q }}“. Търсенето иска поне 3 знака; за фирма опитайте с ЕИК.</td></tr>{% endfor %}
+  {% else %}<tr><td>Няма резултати за „{{ q }}“.</td></tr>{% endfor %}
 </table>
+{% set uic = q | trim %}
+{% if uic.isdigit() and uic | length in (9, 13) and not results %}
+<p class="note">Фирма с ЕИК {{ uic }} я няма в изтеглените данни. <a class="btn" href="/tr/{{ uic }}">Зареди я от Търговския регистър</a></p>
+{% elif not results %}
+<p class="note">В базата са фирмите с поне една промяна в Търговския регистър от 2021 г. насам (такива са отворените данни).
+  Фирма без промени оттогава я няма тук. <b>Потърсете я по ЕИК</b>: ще бъде заредена направо от Търговския регистър.</p>
+{% endif %}
 {% else %}<p class="muted">Търсенето разбира кирилица и латиница: <code>ivan petrov</code> намира „ИВАН ПЕТРОВ“.</p>{% endif %}
 {% endblock %}
