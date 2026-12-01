@@ -1,0 +1,22 @@
+[package]
+name = "bgosint-core"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rusqlite.workspace = true
+r2d2.workspace = true
+r2d2_sqlite.workspace = true
+serde_json.workspace = true
+indexmap = "2"
+regex.workspace = true
+fancy-regex = "0.14"
+chrono.workspace = true
+scrypt = { version = "0.11", default-features = false }
+subtle = "2"
+base64 = "0.22"
+getrandom = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,13 @@
+[package]
+name = "bgosint"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bgosint-core.workspace = true
+bgosint-web.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tracing-subscriber = "0.3"
+rpassword = "7"
