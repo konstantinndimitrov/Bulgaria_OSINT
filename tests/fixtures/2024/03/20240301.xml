@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!-- Измислени данни: заличаване на управителя (конкретен запис) и на всички съдружници (празно поле), прехвърляне на дял. -->
 <Message><Body><Deeds>
-  <Deed DeedStatus="N" CompanyName="АЛФА ТЕСТ" UIC="111111111" LegalForm="EOOD">
+  <Deed DeedStatus="N" CompanyName="АЛФА ТЕСТ" UIC="206111111" LegalForm="EOOD">
     <SubDeed SubUICType="MainCircumstances">
       <Managers FieldOperation="Erase" FieldIdent="00070" FieldEntryDate="2024-03-01T09:00:00"><Manager><Person><Indent>hashA</Indent><Name>ИВАН ТЕСТОВ</Name><IndentType>EGN</IndentType></Person></Manager></Managers>
       <Liquidators FieldOperation="Add" FieldIdent="05020" FieldEntryDate="2024-03-01T09:00:00"><Liquidator><Subject><Indent>hashL</Indent><Name>ПЕНКА ЛИКВИДАТОРОВА</Name><IndentType>EGN</IndentType></Subject></Liquidator></Liquidators>

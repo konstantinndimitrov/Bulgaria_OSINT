@@ -164,6 +164,14 @@ def resolve_company(idx, name, seat):
     return None, 0
 
 
+def decl_meta(path):
+    """(вид, дата): Entry – встъпителна, Annualy – годишна, Vacate – при напускане."""
+    s = Path(path).read_text("utf-8", errors="replace")
+    t = re.search(r"<DeclarationType>(\w+)<", s)
+    d = re.search(r"<DeclarationDate>(\d\d)\.(\d\d)\.(\d{4})<", s)
+    return (t[1] if t else None), (f"{d[3]}-{d[2]}-{d[1]}" if d else None)
+
+
 def import_year(conn, year, dest):
     d = Path(dest) / year
     if not (d / "list.xml").exists():
@@ -188,6 +196,11 @@ def import_year(conn, year, dest):
         db.upsert_entity(conn, oid, "person", name, "КПК")
         conn.execute("INSERT OR IGNORE INTO tags VALUES(?, 'ПЕП', ?, 'КПК')", (oid, f"{pos}, {inst} ({year})"))
         conn.execute("INSERT OR IGNORE INTO kpk_filings VALUES(?, ?, ?)", (oid, year, f"{pos}, {inst}"))
+        kind, day = decl_meta(p)
+        if kind == "Entry" and day:
+            conn.execute("INSERT OR REPLACE INTO positions VALUES(?, ?, ?, NULL, 'КПК')", (oid, f"{pos}, {inst}", day))
+        elif kind == "Vacate" and day:  # началото е неизвестно (''), краят е датата на декларацията при напускане
+            conn.execute("INSERT OR REPLACE INTO positions VALUES(?, ?, '', ?, 'КПК')", (oid, f"{pos}, {inst}", day))
         for h in rows:
             cid, conf = resolve_company(idx, h["company"], h["seat"])
             if not cid:

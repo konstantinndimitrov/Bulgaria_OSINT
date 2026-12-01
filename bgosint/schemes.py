@@ -83,8 +83,11 @@ def own_institution(conn, add):
             continue
         municipal = any(p in pos.lower() for p in MUNICIPAL_POSTS)
         inst_n = db.norm(inst)
+        # само поръчките, докато лицето е на поста (до декларацията при напускане)
+        end = conn.execute("SELECT max(end) FROM positions WHERE entity_id = ? AND source = 'КПК'", (r["oid"],)).fetchone()[0]
         for k in conn.execute("""SELECT buyer_name, count(*) n, sum(value) v, min(date) a, max(date) b FROM public_contracts
-                                 WHERE winner_id = ? AND id NOT LIKE 'isun:%' GROUP BY buyer_name""", (r["cid"],)):
+                                 WHERE winner_id = ? AND id NOT LIKE 'isun:%' AND date <= ? GROUP BY buyer_name""",
+                              (r["cid"], end or "9999")):
             if municipal:
                 hit = municipality_of(k["buyer_name"]) == (municipality_of(inst) or db.core_name(inst))
             else:  # конкретна институция (не категория като „Училища“): името ѝ се съдържа в името на възложителя

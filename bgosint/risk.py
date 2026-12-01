@@ -67,7 +67,11 @@ def run(conn, add):
     for o, pairs in officials(conn).items():
         name, posts = pairs["name"], pairs["posts"]
         years = sorted(int(y) for _, _, y in posts if y)
-        lo, hi = (f"{years[0] - 1}-01-01", f"{years[-1] + 1}-12-31") if years else ("0000", "9999")  # +1 г.: охлаждане по ЗПКОНПИ
+        lo, hi = (f"{years[0] - 1}-01-01", f"{years[-1]}-12-31") if years else ("0000", "9999")
+        # встъпителна декларация: начало (до 60 дни преди нея); декларация при напускане: край
+        start, end = conn.execute("""SELECT date(min(nullif(start, '')), '-60 days'), max(end) FROM positions
+                                     WHERE entity_id = ? AND source = 'КПК'""", (o,)).fetchone()
+        lo, hi = max(lo, start or lo), min(hi, end or hi)
         for cid, via, relative in pairs["companies"]:
             for c in conn.execute("""SELECT * FROM public_contracts WHERE winner_id = ? AND date BETWEEN ? AND ?""", (cid, lo, hi)):
                 if via and not active(conn, via, cid, c["date"]):
@@ -82,7 +86,8 @@ def run(conn, add):
                     B, reasons = points(conn, c, single, company_flags[cid])
                     if not B:
                         continue
-                    V = min(2.0, max(0.5, 1 + math.log10(max(c["value"] or 0, 1) / 70_000)))
+                    k = cais_row(conn, c)
+                    V = min(2.0, max(0.5, 1 + math.log10(max((k and k["value"]) or c["value"] or 0, 1) / 70_000)))
                     R = round(L * min(B, 10) * V, 2)
                     conn.execute("INSERT OR REPLACE INTO pep_risk VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                  (c["id"], cid, o, f"{name} ({pos}, {inst})", L, B, round(V, 2), R, "; ".join([why] + reasons)))
@@ -131,12 +136,27 @@ def active(conn, person, cid, day):
                         (person, cid, day, day)).fetchone() is not None
 
 
+def cais_row(conn, c):
+    """Редът от ЦАИС за договора: по УНП, а за TED (друг номер) – по възложител, изпълнител и дата ±10 дни;
+    при няколко обособени позиции – най-близката по стойност."""
+    eik, buyer = (c["winner_id"] or "")[2:], (c["buyer_id"] or "")[2:]
+    if not eik:
+        return None
+    k = conn.execute("SELECT * FROM cais_contracts WHERE unp = ? AND supplier_eik LIKE ? ORDER BY value DESC LIMIT 1",
+                     (c["notice"] or "", f"%{eik}%")).fetchone()
+    if k or not (buyer and c["date"]):
+        return k
+    return conn.execute("""SELECT * FROM cais_contracts WHERE buyer_eik = ? AND supplier_eik LIKE ?
+                           AND date BETWEEN date(?, '-10 days') AND date(?, '+10 days')
+                           ORDER BY abs(coalesce(value, 0) - ?) LIMIT 1""",
+                        (buyer, f"%{eik}%", c["date"], c["date"], c["value"] or 0)).fetchone()
+
+
 def points(conn, c, single, flags):
     """(точки, [причини]) за един договор."""
     B, why = 0, []
     eik = (c["winner_id"] or "")[2:]
-    k = conn.execute("SELECT * FROM cais_contracts WHERE unp = ? AND supplier_eik LIKE ? ORDER BY value DESC LIMIT 1",
-                     (c["notice"] or "", f"%{eik}%")).fetchone() if c["notice"] and eik else None
+    k = cais_row(conn, c)
     proc = " ".join(filter(None, [c["procedure"], k and k["procedure"]])).lower()
     if "без предварително обявление" in proc or "пряко" in proc or (k and k["direct_award"]):
         B += 3
@@ -152,12 +172,15 @@ def points(conn, c, single, flags):
     if k and k["estimated"] and k["value"] and k["value"] >= 0.98 * k["estimated"]:
         B += 1
         why.append(f"цена {k['value'] / k['estimated']:.0%} от прогнозната")
-    if c["notice"]:
-        a = conn.execute("SELECT min(before), max(after) FROM cais_annexes WHERE unp = ?", (c["notice"],)).fetchone()
+    unp = k["unp"] if k else c["notice"]
+    if unp:
+        # анексите на същия договор (при няколко позиции всяка има свой договор)
+        a = conn.execute("SELECT min(before), max(after) FROM cais_annexes WHERE unp = ? AND (? IS NULL OR contract_no = ?)",
+                         (unp, k and k["contract_no"], k and k["contract_no"])).fetchone()
         if a[0] and a[1] and a[1] > 1.1 * a[0]:
             B += 2
             why.append(f"анекси: +{a[1] / a[0] - 1:.0%}")
-        n = conn.execute("SELECT julianday(deadline) - julianday(published) FROM cais_notices WHERE unp = ?", (c["notice"],)).fetchone()
+        n = conn.execute("SELECT julianday(deadline) - julianday(published) FROM cais_notices WHERE unp = ?", (unp,)).fetchone()
         if n and n[0] is not None and 0 <= n[0] < 20:
             B += 1
             why.append(f"срок за оферти {n[0]:.0f} дни")

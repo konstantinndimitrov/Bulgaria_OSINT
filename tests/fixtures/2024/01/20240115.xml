@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!-- Измислени данни за тестове, в реалния формат на data.egov.bg. -->
 <Message><Body><Deeds>
-  <Deed DeedStatus="N" CompanyName="АЛФА ТЕСТ" UIC="111111111" LegalForm="EOOD">
+  <Deed DeedStatus="N" CompanyName="АЛФА ТЕСТ" UIC="206111111" LegalForm="EOOD">
     <IncomingPackageInfo PackageType="New"><Documents/></IncomingPackageInfo>
     <SubDeed SubUICType="MainCircumstances">
       <Seat FieldOperation="Add" FieldIdent="00050" FieldEntryDate="2024-01-15T09:00:00"><Address><Country>БЪЛГАРИЯ</Country><SettlementEKATTE>68134</SettlementEKATTE><Settlement>гр. София</Settlement><Street>ул. Тестова</Street><StreetNumber>1</StreetNumber></Address></Seat>

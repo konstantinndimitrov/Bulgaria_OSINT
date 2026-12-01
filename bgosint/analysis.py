@@ -138,6 +138,10 @@ def compute_flags(conn):
         pos, _, place = re.sub(r"\s*\(\d{4}\)$", "", t["detail"]).partition(", ")
         if re.search(r"съветник|кмет|общински съвет", pos, re.I):
             elected.add((db.norm(t["name"]), db.norm(place)))
+    left = {}  # подал декларация при напускане: вече не е на поста
+    for t in conn.execute("SELECT e.name, p.post, p.end FROM positions p JOIN entities e ON e.id = p.entity_id "
+                          "WHERE p.source = 'КПК' AND p.end IS NOT NULL"):
+        left[(db.norm(t["name"]), db.norm(t["post"].partition(", ")[2]))] = t["end"]
     for t in conn.execute("SELECT name, municipality FROM mayors"):
         elected.add((db.norm(t["name"]), db.norm(t["municipality"] or "")))
     for r in conn.execute(f"""
@@ -147,7 +151,11 @@ def compute_flags(conn):
              AND l.role != '{CONTRACT_ROLE}'
         JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'кандидат (местни избори)'""").fetchall():
         mun = db.core_name(r["mun"] or "")  # „община банско“
-        if (db.norm(r["name"]), db.norm(mun.split(" ", 1)[-1])) not in elected:  # неизбран: само за сведение
+        key = (db.norm(r["name"]), db.norm(mun.split(" ", 1)[-1]))
+        if key in left:  # бивш: само за сведение
+            add(r["cid"], "local_politician", f"{r['name']} ({r['detail']}), бивш (напуснал {left[key]}), {conf_text(r['c'])}", 1)
+            continue
+        if key not in elected:  # неизбран: само за сведение
             add(r["cid"], "local_politician", f"{r['name']} ({r['detail']}), неизбран кандидат, {conf_text(r['c'])}", 1)
             continue
         who = f"{r['name']} ({r['detail']}), избран (декларация пред КПК), {conf_text(r['c'])}"

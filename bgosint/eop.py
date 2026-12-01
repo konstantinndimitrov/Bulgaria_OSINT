@@ -134,7 +134,7 @@ def import_csv(conn, path, source):
             # един документ може да съдържа договори по няколко обособени позиции: ключът е файл + ред
             c = dict(id=f"eop:{Path(path).stem}:{i}", notice=unique, buyer_id=buyer, buyer_name=field(row, "Възложител"),
                      winner_id=winner, winner_name=wname, value=value, currency="EUR", date=d,
-                     procedure=field(row, "Обект на поръчката", "Обект"), bids=int(bids) if bids.isdigit() else None,
+                     procedure=None, bids=int(bids) if bids.isdigit() else None,
                      cpv=None, title=field(row, "Предмет на договора", "Предмет на поръчката"),
                      url=AOP_CASE.format(case) if case.isdigit() else None)
             conn.execute("INSERT OR REPLACE INTO contracts VALUES(:id, :notice, :buyer_id, :buyer_name, :winner_id, "
@@ -237,6 +237,13 @@ def _store(conn, data):
                         changes = coalesce(excluded.changes, changes)""", data["notices"])
 
 
+def set_procedures(conn):
+    """Видът процедура (открита, пряко договаряне...) от отворените данни на ЦАИС по УНП."""
+    return conn.execute("""UPDATE contracts SET procedure = (SELECT procedure FROM cais_contracts k WHERE k.unp = contracts.notice
+                           AND k.procedure IS NOT NULL LIMIT 1)
+                           WHERE id LIKE 'eop:%' AND notice IN (SELECT unp FROM cais_contracts)""").rowcount
+
+
 def cais_links(conn, workers=4):
     """Попълва УНП -> номер от последния обработен ден до днес и слага линковете към ЦАИС на договорите."""
     from concurrent.futures import ThreadPoolExecutor
@@ -268,5 +275,6 @@ def cais_links(conn, workers=4):
         db.set_meta(conn, "cais_day", days[-1])
     n = conn.execute(f"""UPDATE contracts SET url = '{CAIS_TENDER.format("")}' || (SELECT tender_id FROM cais_tenders t WHERE t.unp = contracts.notice)
                          WHERE id LIKE 'eop:%' AND url IS NULL AND notice IN (SELECT unp FROM cais_tenders)""").rowcount
+    set_procedures(conn)
     conn.commit()
     print(f"ЦАИС: {conn.execute('SELECT count(*) FROM cais_tenders').fetchone()[0]} номера, {n} нови линка", file=sys.stderr)

@@ -8,7 +8,7 @@ import json
 import re
 import sys
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import db
@@ -259,6 +259,28 @@ def import_file(conn, path, imp=None):
     return imp
 
 
+def fix_registered(conn):
+    """„Нова регистрация“ в ТР не винаги е учредяване: през 2026 г. има стотици хиляди такива пакети за стари фирми.
+    ЕИК се издават последователно, затова датата важи само ако ЕИК е по-голям от ЕИК на всички фирми, учредени
+    поне година по-рано (в първата година на данните: от 206000000 нагоре). Иначе датата е неизвестна."""
+    rows = conn.execute("""SELECT id, registered FROM entities WHERE registered IS NOT NULL AND id LIKE 'c:%'
+                           AND length(id) = 11 ORDER BY registered""").fetchall()
+    accepted, ptr, floor, bad = [], 0, 206_000_000, []
+    for cid, day in rows:
+        cutoff = str(date.fromisoformat(day[:10]) - timedelta(days=365))
+        while ptr < len(accepted) and accepted[ptr][0] <= cutoff:
+            floor = max(floor, accepted[ptr][1])
+            ptr += 1
+        eik = cid[2:]
+        if eik.isdigit() and eik[0] == "2" and int(eik) >= floor:
+            accepted.append((day, int(eik)))
+        else:
+            bad.append((cid,))
+    conn.executemany("UPDATE entities SET registered = NULL WHERE id = ?", bad)
+    conn.commit()
+    return len(bad)
+
+
 def run(path, conn):
     root = Path(path)
     # по дата: заличаванията след вписванията; файлове без дата в името се пропускат
@@ -285,6 +307,7 @@ def run(path, conn):
         db.set_meta(conn, "tr_imported", ",".join(sorted(done - {""})))
         conn.commit()
         print("ТР", f.name, file=sys.stderr)
+    fix_registered(conn)
     if imp.unknown:
         print("непознати роли (записани с техническото име):", imp.unknown, file=sys.stderr)
     if broken:

@@ -14,7 +14,7 @@ FIX = Path(__file__).parent / "fixtures"
 TED_NOTICE = {  # реална структура на отговора на TED API v3
     "publication-number": "1-2024", "publication-date": "2024-02-01+01:00", "contract-conclusion-date": ["2024-02-01+02:00"],
     "buyer-name": {"bul": ["ОБЩИНА ТЕСТ"]}, "buyer-identifier": ["000000001"],
-    "winner-name": {"bul": ["АЛФА ТЕСТ ЕООД", "АЛФА ТЕСТ ЕООД"]}, "winner-identifier": ["111111111", "111111111"],
+    "winner-name": {"bul": ["АЛФА ТЕСТ ЕООД", "АЛФА ТЕСТ ЕООД"]}, "winner-identifier": ["206111111", "206111111"],
     "result-value-notice": "195583", "tender-value-cur": ["BGN"], "received-submissions-type-val": ["1", "1"],
     "procedure-type": "open", "notice-title": {"bul": "България – Строителство – Ремонт на улица"},
 }
@@ -49,7 +49,7 @@ DFZ_CSV = ('"Име или код на бенефициент";"Фамилно �
 RIGGED = [  # Алфа и Делта са на един адрес и „се състезават“; общината възлага все на Алфа с една оферта
     dict(TED_NOTICE, **{"publication-number": f"{i}-2024", "contract-conclusion-date": [f"2024-0{i}-01+02:00"],
                         "organisation-name-tenderer": {"bul": ["АЛФА ТЕСТ ЕООД", "ДЕЛТА ТЕСТ ЕООД"]},
-                        "organisation-identifier-tenderer": ["111111111", "444444444"]})
+                        "organisation-identifier-tenderer": ["206111111", "444444444"]})
     for i in range(3, 9)]
 
 
@@ -76,7 +76,7 @@ def conn(tmp_path):
 
 
 def test_import_tr(conn):
-    alfa = conn.execute("SELECT * FROM entities WHERE id='c:111111111'").fetchone()
+    alfa = conn.execute("SELECT * FROM entities WHERE id='c:206111111'").fetchone()
     assert alfa["legal_form"] == "ЕООД" and "София" in alfa["address"] and alfa["registered"] == "2024-01-15"
     assert alfa["capital"] == "2556 EUR"
     beta = conn.execute("SELECT * FROM entities WHERE id='c:222222222'").fetchone()
@@ -132,12 +132,12 @@ def test_ted_dedupes_and_converts(conn):
     no_id = dict(TED_NOTICE, **{"publication-number": "2-2024", "winner-name": {"bul": ["„Алфа Тест“ ЕООД"]},
                                 "winner-identifier": []})
     ted.store(conn, ted.parse(no_id))
-    assert conn.execute("SELECT winner_id FROM contracts WHERE notice='2-2024'").fetchone()[0] == "c:111111111"
+    assert conn.execute("SELECT winner_id FROM contracts WHERE notice='2-2024'").fetchone()[0] == "c:206111111"
 
 
 def test_paths(conn):
     nodes, links = graph.shortest_path(conn, "p:hashB", "p:hashA", "2024-02-01")
-    assert nodes == ["p:hashB", "c:222222222", "c:111111111", "p:hashA"] and len(links) == 3
+    assert nodes == ["p:hashB", "c:222222222", "c:206111111", "p:hashA"] and len(links) == 3
     assert graph.shortest_path(conn, "p:hashB", "p:hashA", "2024-04-01") is None
     nodes, _ = graph.shortest_path(conn, "p:hashA", "c:000000001")  # през поръчка
     assert nodes[-1] == "c:000000001"
@@ -147,8 +147,8 @@ def test_paths(conn):
 def test_flags_and_rings(conn):
     codes = {r["code"] for r in conn.execute("SELECT code FROM flags WHERE entity_id='c:222222222'")}
     assert "pep" in codes and "offshore" in codes  # ПЕП по име; собственик от БВО
-    assert conn.execute("SELECT code FROM flags WHERE entity_id='c:111111111' AND code='single_bid'").fetchone()
-    assert conn.execute("SELECT code FROM flags WHERE entity_id='c:111111111' AND code='new_winner'").fetchone()
+    assert conn.execute("SELECT code FROM flags WHERE entity_id='c:206111111' AND code='single_bid'").fetchone()
+    assert conn.execute("SELECT code FROM flags WHERE entity_id='c:206111111' AND code='new_winner'").fetchone()
     # непознатото ПЕП лице без съвпадение не се свързва
     assert not conn.execute("SELECT 1 FROM links WHERE src='os:Q2'").fetchone()
     assert conn.execute("SELECT count(*) FROM flags GROUP BY entity_id, code HAVING count(*) > 1").fetchone() is None
@@ -262,15 +262,15 @@ def test_family_and_procurement_flags(conn):
     assert conn.execute("SELECT 1 FROM links WHERE src='p:hashP' AND dst='p:hashS' AND role LIKE '≈ възможен родител%'").fetchone()
     assert conn.execute("SELECT count(*) FROM links WHERE role LIKE '≈ възможен родител%'").fetchone()[0] == 1  # една на двойка
     assert {"family_transfer", "pep_family", "collusion"} <= flags("c:444444444")
-    assert {"collusion", "concentration", "single_bid_pair"} <= flags("c:111111111")
+    assert {"collusion", "concentration", "single_bid_pair"} <= flags("c:206111111")
     assert "cover_bidder" in flags("c:444444444")  # 6 участия, нито една победа, винаги губи от Алфа
-    detail = conn.execute("SELECT detail FROM flags WHERE entity_id='c:111111111' AND code='collusion'").fetchone()[0]
+    detail = conn.execute("SELECT detail FROM flags WHERE entity_id='c:206111111' AND code='collusion'").fetchone()[0]
     assert "общ адрес" in detail
 
 
 def test_ring_to_ring_path(conn):
-    nodes, _ = graph.shortest_path(conn, ["p:hashB", "x"], ["c:111111111", "y"])
-    assert nodes[0] == "p:hashB" and nodes[-1] == "c:111111111"
+    nodes, _ = graph.shortest_path(conn, ["p:hashB", "x"], ["c:206111111", "y"])
+    assert nodes[0] == "p:hashB" and nodes[-1] == "c:206111111"
 
 
 def test_report(conn):
@@ -331,7 +331,7 @@ def test_sanctions_positions_phoenix(conn):
     assert "sanctioned" in flags("p:hashC") and "sanctioned" in flags("c:222222222")
     assert conn.execute("SELECT start, end FROM positions WHERE entity_id='os:Q3'").fetchone()[:] == ("2023-01-01", "2024-01-01")
     assert "revolving_door" in flags("c:444444444")  # депутат до 2024-01-01, собственик от 2024-01-15
-    assert "phoenix" in flags("c:111111111") and "phoenix" in flags("c:444444444")
+    assert "phoenix" in flags("c:206111111") and "phoenix" in flags("c:444444444")
 
 
 def test_media_geo_nlp_users():
@@ -341,7 +341,7 @@ def test_media_geo_nlp_users():
     assert item["uic"] == "202189306" and "Едноличен собственик на капитала: Петър Димитров Димов" in item["owners"]
     assert geo.settlement("Държава: БЪЛГАРИЯ Населено място: гр. Исперих, п.к. 7400") == "исперих"
     assert geo.settlement("София (столица)") == "софия"
-    text = "Договор между „Алфа Тест“ ЕООД, ЕИК 111111111, представлявано от Иван Петров Иванов, и ГАМА ПРОЕКТ ЕООД."
+    text = "Договор между „Алфа Тест“ ЕООД, ЕИК 206111111, представлявано от Иван Петров Иванов, и ГАМА ПРОЕКТ ЕООД."
     assert "Иван Петров Иванов" in nlp.people(text)
     assert {"Алфа Тест ЕООД", "ГАМА ПРОЕКТ ЕООД"} <= nlp.companies(text)
     c = db.connect(":memory:")
@@ -389,7 +389,7 @@ def test_isun_cik_subsidies(conn, tmp_path):
     assert any(l["story"] == "local_money" for l in leads.generate(conn, story="local_money"))
     # субсидиите: само общият ред на фирмата, с ЕИК по еднозначно име; физическото лице не се внася
     rows = conn.execute("SELECT beneficiary_id, round(eu_budget) FROM eu_projects WHERE id LIKE 'dfz:%'").fetchall()
-    assert [tuple(r) for r in rows] == [("c:111111111", 10000.0)]
+    assert [tuple(r) for r in rows] == [("c:206111111", 10000.0)]
 
 
 MP_PROFILE = {  # реална структура на /api/v1/mp-profile (съкратена)
@@ -435,19 +435,19 @@ def test_web(conn, tmp_path, monkeypatch):
     monkeypatch.setenv("BGOSINT_DB", dbfile)
     from bgosint.app import app
     w = TestClient(app)
-    for url in ["/", "/search?q=ivan", "/e/c:111111111", "/e/p:hashA", "/path?a=p:hashB&b=p:hashA&date=2024-02-01",
+    for url in ["/", "/search?q=ivan", "/e/c:206111111", "/e/p:hashA", "/path?a=p:hashB&b=p:hashA&date=2024-02-01",
                 "/flags", "/flags?code=pep", "/rings", "/contracts", "/contracts?single=1", "/peps", "/offshore",
                 "/watch", "/cases", "/docs", "/sources"]:
         r = w.get(url)
         assert r.status_code == 200, url
     assert "ИВАН ТЕСТОВ" in w.get("/search", params={"q": "ivan"}).text
-    g = w.get("/api/graph/c:111111111", params={"depth": 2, "date": "2024-02-01"}).json()["elements"]
+    g = w.get("/api/graph/c:206111111", params={"depth": 2, "date": "2024-02-01"}).json()["elements"]
     assert {"p:hashA", "p:hashB"} <= {e["data"]["id"] for e in g}
-    assert w.get("/e/c:111111111", params={"date": "x"}).status_code == 200
+    assert w.get("/e/c:206111111", params={"date": "x"}).status_code == 200
     assert w.get("/path", params={"a": "x", "b": "y", "date": "не-дата"}).status_code == 400
     assert w.get("/e/c:000").status_code == 404
     # наблюдение
-    w.post("/watch/c:111111111")
+    w.post("/watch/c:206111111")
     assert "АЛФА ТЕСТ" in w.get("/watch").text
     # казус: създаване, добавяне, бележка, връзки, експорт
     r = w.post("/cases", data={"title": "Тест", "entity_id": "p:hashA"})
@@ -456,10 +456,10 @@ def test_web(conn, tmp_path, monkeypatch):
     w.post(f"/cases/{cid}/note", data={"text": "бележка"})
     assert "бележка" in w.get(f"/cases/{cid}").text
     export = w.get(f"/cases/{cid}/export.json").json()
-    assert {"c:111111111", "c:222222222"} <= {e["id"] for e in export["entities"]}  # пътят минава през фирмите
+    assert {"c:206111111", "c:222222222"} <= {e["id"] for e in export["entities"]}  # пътят минава през фирмите
     assert len(export["links"]) >= 3
     # документ: ЕИК и име се разпознават и влизат в казуса
-    r = w.post("/docs", data={"case_id": cid}, files={"file": ("d.txt", "Договор с 111111111 и ПЕТЪР ПРИМЕРОВ".encode())})
+    r = w.post("/docs", data={"case_id": cid}, files={"file": ("d.txt", "Договор с 206111111 и ПЕТЪР ПРИМЕРОВ".encode())})
     assert "АЛФА ТЕСТ" in r.text and "ПЕТЪР ПРИМЕРОВ" in r.text
     assert w.post("/docs", files={"file": ("x.exe", b"MZ")}).status_code == 400
     for url in ["/donations", "/eufunds", "/e/party:партия тест", "/e/c:333333333", "/matches", "/matches?status=open",
@@ -468,12 +468,12 @@ def test_web(conn, tmp_path, monkeypatch):
         assert w.get(url).status_code == 200, url
     assert "Хронология" in w.get(f"/cases/{cid}/report", params={"format": "md"}).text
     assert "Доставчици" in w.get("/e/c:000000001").text
-    assert w.post("/leads/dismiss", data={"key": "rigging:c:111111111", "reason": ""}).status_code == 400
-    w.post("/leads/dismiss", data={"key": "rigging:c:111111111", "reason": "скучно"})
-    assert "rigging:c:111111111" not in w.get("/leads").text and "скучно" in w.get("/leads?dismissed=1").text
-    assert conn.execute("SELECT detail FROM audit WHERE target='rigging:c:111111111'").fetchone()[0] == "скучно"
-    w.post("/leads/restore", data={"key": "rigging:c:111111111"})
-    assert "rigging:c:111111111" in w.get("/leads").text
+    assert w.post("/leads/dismiss", data={"key": "rigging:c:206111111", "reason": ""}).status_code == 400
+    w.post("/leads/dismiss", data={"key": "rigging:c:206111111", "reason": "скучно"})
+    assert "rigging:c:206111111" not in w.get("/leads").text and "скучно" in w.get("/leads?dismissed=1").text
+    assert conn.execute("SELECT detail FROM audit WHERE target='rigging:c:206111111'").fetchone()[0] == "скучно"
+    w.post("/leads/restore", data={"key": "rigging:c:206111111"})
+    assert "rigging:c:206111111" in w.get("/leads").text
     # потвърждение само с доказателство; признаците за самоличност се показват
     assert "три имена" in w.get("/matches").text or "имена" in w.get("/matches").text
     assert w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "confirmed"}).status_code == 400
@@ -484,12 +484,12 @@ def test_web(conn, tmp_path, monkeypatch):
     assert conn.execute("SELECT note FROM match_decisions WHERE ext_id='os:Q1'").fetchone()[0] == "отговор по ЗДОИ: писмо 123"
     r = w.post("/match/decide", data={"ext_id": "os:Q1", "tr_id": "p:hashB", "status": "rejected"})
     assert r.status_code == 200 and not conn.execute("SELECT 1 FROM links WHERE src='os:Q1' AND dst='p:hashB'").fetchone()
-    for url in ["/map", "/api/map", "/media", "/sanctions", "/declarations", "/audit", "/e/c:111111111",
-                "/export/c:111111111.graphml", f"/cases/{cid}/export.graphml"]:
+    for url in ["/map", "/api/map", "/media", "/sanctions", "/declarations", "/audit", "/e/c:206111111",
+                "/export/c:206111111.graphml", f"/cases/{cid}/export.graphml"]:
         assert w.get(url).status_code == 200, url
-    assert "<graphml" in w.get("/export/c:111111111.graphml").text
-    assert "Живот на фирмата" in w.get("/e/c:111111111").text
-    life = w.get("/life/c:111111111").text
+    assert "<graphml" in w.get("/export/c:206111111.graphml").text
+    assert "Живот на фирмата" in w.get("/e/c:206111111").text
+    life = w.get("/life/c:206111111").text
     assert "събития" in life and "<li><time>" in life
     assert w.get("/peps", params={"group": "mp", "firms": 1, "q": "представител"}).status_code == 200
     # лице с няколко категории: един ред, всички категории в него
@@ -503,7 +503,7 @@ def test_web(conn, tmp_path, monkeypatch):
     assert "ГАМА ПРОЕКТ" in w.get("/eufunds").text
     # следи → казус като работно място
     assert "Започни разследване" in w.get("/").text and w.get("/leads?story=rigging").status_code == 200
-    r = w.post("/leads/start", data={"key": "rigging:c:111111111"})
+    r = w.post("/leads/start", data={"key": "rigging:c:206111111"})
     lid = r.url.path.rsplit("/", 1)[-1]
     assert "Твърдения за проверка" in r.text and "АЛФА ТЕСТ" in r.text
     assert w.post("/leads/start", data={"key": "rigging:c:000"}).status_code == 404
@@ -537,16 +537,16 @@ def test_web(conn, tmp_path, monkeypatch):
     assert w.get("/", follow_redirects=False).headers["location"] == "/search"
     for url in ["/leads", "/flags", "/cases", "/matches", "/api/map"]:
         assert w.get(url).status_code == 401, url
-    assert w.post("/watch/c:111111111").status_code == 401
-    page = w.get("/e/c:111111111").text
+    assert w.post("/watch/c:206111111").status_code == 401
+    page = w.get("/e/c:206111111").text
     assert page.count("⚑") == 0 and "≈ възможно" not in page and "Вход за журналисти" in page
-    assert w.get("/api/entity/c:111111111").json()["flags"] == []
+    assert w.get("/api/entity/c:206111111").json()["flags"] == []
     g = w.get("/api/graph/p:hashB", params={"groups": "match,own,mgmt"}).json()["elements"]
     assert all(e["data"].get("group") not in ("match", "family") and not e["data"].get("score") for e in g)
-    for url in ["/search?q=ivan", "/contracts?flagged=1", "/buyers", "/eufunds", "/sources", "/life/c:111111111"]:
+    for url in ["/search?q=ivan", "/contracts?flagged=1", "/buyers", "/eufunds", "/sources", "/life/c:206111111"]:
         r = w.get(url)
         assert r.status_code == 200 and "⚑" not in r.text, url
-    assert "Флагове" in w.get("/e/c:111111111", auth=("ana", "достатъчно-дълга-парола")).text
+    assert "Флагове" in w.get("/e/c:206111111", auth=("ana", "достатъчно-дълга-парола")).text
     for _ in range(10):
         w.get("/search", auth=("ana", "грешна-парола-123"))
     assert w.get("/search", auth=("ana", "достатъчно-дълга-парола")).status_code == 429
@@ -558,7 +558,7 @@ def test_leads(conn):
     assert lead["amount"] > 0 and "БЕТА ХОЛДИНГ ГРУП" in lead["sentence"] and "еврофондове" in lead["sentence"]
     assert any(e["url"] for e in lead["evidence"])  # доказателство с линк (Kohesio)
     assert not any(m["tr_id"] == "p:hashB" for m in lead["matches"])  # ≈ ПЕТЪР ПРИМЕРОВ е само „възможно“: не влиза
-    assert "rigging:c:111111111" in found
+    assert "rigging:c:206111111" in found
     assert all(l["amount"] for l in found.values() if l["story"] in ("politics_money", "fast_money", "offshore_money"))
     assert "ГЕОРГИ НОВОВ НОВОВ има връзка" in found["sanctions:p:hashC"]["sentence"]  # лице: без „фирмата“
     top = leads.generate(conn, limit=6, distinct=True)
@@ -567,12 +567,12 @@ def test_leads(conn):
     assert leads.get(conn, "nope:c:1") is None and leads.get(conn, "politics_money:c:000") is None
     # отхвърлена следа не се връща; с причина, и може да се върне
     with pytest.raises(ValueError):
-        leads.dismiss(conn, "rigging:c:111111111", "  ")
-    leads.dismiss(conn, "rigging:c:111111111", "вече писано", "ана")
-    assert "rigging:c:111111111" not in {l["key"] for l in leads.generate(conn, limit=100)}
+        leads.dismiss(conn, "rigging:c:206111111", "  ")
+    leads.dismiss(conn, "rigging:c:206111111", "вече писано", "ана")
+    assert "rigging:c:206111111" not in {l["key"] for l in leads.generate(conn, limit=100)}
     assert [l["dismissed"]["reason"] for l in leads.dismissed(conn)] == ["вече писано"]
-    leads.restore(conn, "rigging:c:111111111")
-    assert "rigging:c:111111111" in {l["key"] for l in leads.generate(conn, limit=100)} and not leads.dismissed(conn)
+    leads.restore(conn, "rigging:c:206111111")
+    assert "rigging:c:206111111" in {l["key"] for l in leads.generate(conn, limit=100)} and not leads.dismissed(conn)
 
 
 def test_case_workspace(conn):
@@ -622,11 +622,11 @@ def test_ocr_scanned_pdf(conn, monkeypatch):
     from PIL import Image, ImageDraw, ImageFont
     img = Image.new("RGB", (1700, 600), "white")
     font = ImageFont.truetype(r"C:\Windows\Fonts\arial.ttf", 48)
-    ImageDraw.Draw(img).text((80, 120), "ДОГОВОР\nс АЛФА ТЕСТ, ЕИК 111111111\nпредставлявано от ИВАН ТЕСТОВ", fill="black", font=font, spacing=30)
+    ImageDraw.Draw(img).text((80, 120), "ДОГОВОР\nс АЛФА ТЕСТ, ЕИК 206111111\nпредставлявано от ИВАН ТЕСТОВ", fill="black", font=font, spacing=30)
     buf = io.BytesIO()
     img.save(buf, "PDF", resolution=150)
     text, note = ocr.extract("scan.pdf", buf.getvalue())
-    assert "111111111" in text and "OCR" in note
+    assert "206111111" in text and "OCR" in note
     monkeypatch.setenv("BGOSINT_DB", conn.execute("PRAGMA database_list").fetchone()["file"])
     from bgosint.app import app
     r = TestClient(app).post("/docs", files={"file": ("scan.pdf", buf.getvalue(), "application/pdf")})
@@ -653,8 +653,8 @@ def test_schemes(conn):
     # 1) длъжностно лице с дял във фирма, която печели от неговата институция
     db.upsert_entity(conn, "kpk:тест чиновник", "person", "Тест Иванов Чиновник", "КПК")
     conn.execute("INSERT INTO tags VALUES('kpk:тест чиновник', 'ПЕП', 'Директор на дирекция, Агенция за тестови пътища (2025)', 'КПК')")
-    conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES('kpk:тест чиновник', 'c:111111111', 'декларирани дялове (КПК)', '2025-12-31', 'КПК')")
-    ins(contract, ("t1", "n1", "b:at", "АГЕНЦИЯ ЗА ТЕСТОВИ ПЪТИЩА", "c:111111111", "АЛФА", 50000, "2025-03-01", 1))
+    conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES('kpk:тест чиновник', 'c:206111111', 'декларирани дялове (КПК)', '2025-12-31', 'КПК')")
+    ins(contract, ("t1", "n1", "b:at", "АГЕНЦИЯ ЗА ТЕСТОВИ ПЪТИЩА", "c:206111111", "АЛФА", 50000, "2025-03-01", 1))
     # 2) дял, паркиран при човек със същата фамилия и върнат; поръчка междувременно
     ins("INSERT INTO events VALUES(?, ?, 'add', ?, 'ТР')",
         ("c:222222222", "2021-05-31", "прехвърлен дял: СТЕФАН ПЕТРОВ ТЕСТЕВ → ПЕТЪР СТЕФАНОВ ТЕСТЕВ (дял 100)"),
@@ -670,7 +670,7 @@ def test_schemes(conn):
     found = []
     schemes.run(conn, lambda eid, code, detail, w: found.append((eid, code, detail)))
     codes = {(e, c) for e, c, _ in found}
-    assert ("c:111111111", "own_institution") in codes
+    assert ("c:206111111", "own_institution") in codes
     assert ("c:222222222", "parked_ownership") in codes
     assert ("c:333333333", "split_threshold") in codes
     assert ("c:444444444", "donation_to_ruling") in codes
@@ -819,3 +819,24 @@ def test_pep_risk_and_private_buyers(conn):
     analysis.compute_flags(conn)
     w = dict(conn.execute("SELECT entity_id, weight FROM flags WHERE code = 'local_politician'").fetchall())
     assert w.get("c:888888888") == 2 and w.get("c:999999999") == 1, w
+
+
+def test_registered_and_vacated(conn):
+    """„Нова регистрация“ за стар ЕИК не е учредяване; длъжностно лице, напуснало преди поръчката, не дава риск."""
+    from bgosint import ingest_tr, risk
+    for cid, day in (("c:202495819", "2026-01-23"), ("c:208000001", "2025-06-01"), ("c:209000001", "2026-07-01")):
+        db.upsert_entity(conn, cid, "company", cid, "ТР")
+        conn.execute("UPDATE entities SET registered = ? WHERE id = ?", (day, cid))
+    ingest_tr.fix_registered(conn)
+    reg = dict(conn.execute("SELECT id, registered FROM entities WHERE id IN ('c:202495819', 'c:208000001', 'c:209000001')").fetchall())
+    assert reg == {"c:202495819": None, "c:208000001": "2025-06-01", "c:209000001": "2026-07-01"}, reg
+    db.upsert_entity(conn, "kpk:бивш кмет", "person", "Бивш Кмет Тестов", "КПК")
+    conn.execute("INSERT INTO tags VALUES('kpk:бивш кмет', 'ПЕП', 'Кмет, Тестово (2024)', 'КПК')")
+    conn.execute("INSERT INTO positions VALUES('kpk:бивш кмет', 'Кмет, Тестово', '', '2024-03-01', 'КПК')")
+    conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES('kpk:бивш кмет', 'c:208000001', 'декларирани дялове (КПК)', '', 'КПК')")
+    conn.execute("""INSERT INTO contracts(id, notice, buyer_id, buyer_name, winner_id, winner_name, value, date, procedure, bids)
+                    VALUES('v1', 'u9', 'c:000111222', 'ОБЩИНА ТЕСТОВО', 'c:208000001', 'В', 500000, '2024-09-01',
+                    'Договаряне без предварително обявление', 1)""")
+    found = []
+    risk.run(conn, lambda *a: found.append(a))
+    assert not found, found
