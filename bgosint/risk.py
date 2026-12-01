@@ -18,7 +18,7 @@ from . import db
 from .declarations import OFFICIAL_ROLE, ROLES as KPK_ROLES
 from .ingest_tr import OWNER_ROLES
 from .match import MATCH_ROLE, STRONG
-from .schemes import MUNICIPAL_POSTS, municipality_of
+from .schemes import MUNICIPAL_POSTS, municipality_of, term
 
 HIGH, CHECK = 6, 2.5
 HEADS = ("кмет", "председател", "секретар", "министър", "изпълнителен директор", "директор", "управител", "заместник")
@@ -68,10 +68,8 @@ def run(conn, add):
         name, posts = pairs["name"], pairs["posts"]
         years = sorted(int(y) for _, _, y in posts if y)
         lo, hi = (f"{years[0] - 1}-01-01", f"{years[-1]}-12-31") if years else ("0000", "9999")
-        # встъпителна декларация: начало (до 60 дни преди нея); декларация при напускане: край
-        start, end = conn.execute("""SELECT date(min(nullif(start, '')), '-60 days'), max(end) FROM positions
-                                     WHERE entity_id = ? AND source = 'КПК'""", (o,)).fetchone()
-        lo, hi = max(lo, start or lo), min(hi, end or hi)
+        start, end = term(conn, o, any(any(m in p[0].lower() for m in MUNICIPAL_POSTS) for p in posts))
+        lo, hi = start or lo, min(hi, end or hi)  # поръчка преди мандата не е конфликт
         for cid, via, relative in pairs["companies"]:
             for c in conn.execute("""SELECT * FROM public_contracts WHERE winner_id = ? AND date BETWEEN ? AND ?""", (cid, lo, hi)):
                 if via and not active(conn, via, cid, c["date"]):
@@ -158,18 +156,22 @@ def points(conn, c, single, flags):
     eik = (c["winner_id"] or "")[2:]
     k = cais_row(conn, c)
     proc = " ".join(filter(None, [c["procedure"], k and k["procedure"]])).lower()
-    if "без предварително обявление" in proc or "пряко" in proc or (k and k["direct_award"]):
+    exchange = bool(k and re.search(r"79,\s*ал\.\s*1,\s*т\.\s*7\b", k["legal_basis"] or ""))
+    if exchange:
+        # покупка на стокова борса (чл. 79, ал. 1, т. 7 ЗОП): конкуренцията е на борсата, не в ЦАИС
+        why.append("покупка през стокова борса (без обявление и с един изпълнител по закон)")
+    elif "без предварително обявление" in proc or "пряко" in proc or (k and k["direct_award"]):
         B += 3
         why.append("без обявление / пряко възлагане")
     offers = (k and k["offers"]) or c["bids"]
-    if offers == 1:
+    if offers == 1 and not exchange:
         usual = single.get((c["cpv"] or "")[:2], 0) >= 0.5
         B += 1 if usual else 2
         why.append("една оферта" + (" (обичайно за сектора)" if usual else ""))
     elif k and offers and k["disqualified"] and offers - k["disqualified"] == 1:
         B += 2
         why.append(f"отстранени {k['disqualified']} от {offers} оферти, остава само победителят")
-    if k and k["estimated"] and k["value"] and k["value"] >= 0.98 * k["estimated"]:
+    if k and not exchange and k["estimated"] and k["value"] and k["value"] >= 0.98 * k["estimated"]:
         B += 1
         why.append(f"цена {k['value'] / k['estimated']:.0%} от прогнозната")
     unp = k["unp"] if k else c["notice"]

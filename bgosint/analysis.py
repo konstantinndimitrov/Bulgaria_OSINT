@@ -161,8 +161,8 @@ def compute_flags(conn):
         who = f"{r['name']} ({r['detail']}), избран (декларация пред КПК), {conf_text(r['c'])}"
         add(r["cid"], "local_politician", who, conf_weight(2, r["c"]))
         own = {mun, f"{mun.split(' ', 1)[-1]} община"}  # „Столична община“
-        for k in conn.execute("SELECT buyer_name, count(*) n, sum(value) v FROM public_contracts WHERE winner_id=? GROUP BY buyer_name",
-                              (r["cid"],)).fetchall():
+        for k in conn.execute("""SELECT buyer_name, count(*) n, sum(value) v FROM public_contracts WHERE winner_id = ? AND date >= ?
+                                 GROUP BY buyer_name""", (r["cid"], schemes.TERM_START)).fetchall():  # преди мандата не е конфликт
             if db.core_name(k["buyer_name"] or "") in own:
                 add(r["cid"], "local_contract", f"{k['n']} поръчки за {k['v'] or 0:,.0f} € от {k['buyer_name']}; {who}",
                     conf_weight(4, r["c"]))

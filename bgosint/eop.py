@@ -198,13 +198,15 @@ def _cais_day(day):
             if kind == "contracts" and r.get("contractNumber"):
                 out["contracts"].append((unp, r.get("lotIdentifier") or "", r["contractNumber"], r.get("supplierRegisterNumber") or "",
                                          r.get("buyerRegistryNumber"), r.get("buyerType"), r.get("procedureType"), r.get("legalBasis"),
-                                         _num(r.get("estimatedValue")), _num(r.get("contractValue")), r.get("offersCount"),
+                                         _eur(r.get("estimatedValue"), r.get("currency")),
+                                         _eur(r.get("contractValue"), r.get("contractCurrency") or r.get("currency")), r.get("offersCount"),
                                          r.get("disqualifiedOffersCount"), r.get("subcontractorRegistryNumber"),
                                          int(r.get("isEuFunded") == "Да"), r.get("directAwardJustification") or None,
                                          _day(r.get("contractDate"))))
             elif kind == "annexes":
-                out["annexes"].append((unp, r.get("contractNumber") or "", _num(r.get("lastContractValue")),
-                                       _num(r.get("currentContractValue")), (r.get("publicationDate") or "")[:10]))
+                cur = r.get("contractCurrency")
+                out["annexes"].append((unp, r.get("contractNumber") or "", _eur(r.get("lastContractValue"), cur),
+                                       _eur(r.get("currentContractValue"), cur), (r.get("publicationDate") or "")[:10]))
             elif kind == "notices":
                 out["notices"].append((unp, (r.get("publicationDate") or "")[:10], (r.get("submissionDeadline") or "")[:10] or None,
                                        int(r.get("isCancelled") == "Да"), r.get("changeNoticeCount")))
@@ -217,6 +219,11 @@ def _num(s):
         return float(str(s).replace(" ", "").replace(",", ".")) if s not in (None, "") else None
     except ValueError:
         return None
+
+
+def _eur(s, currency):
+    v = _num(s)
+    return v / BGN_PER_EUR if v is not None and currency == "BGN" else v
 
 
 def _day(s):

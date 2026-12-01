@@ -840,3 +840,24 @@ def test_registered_and_vacated(conn):
     found = []
     risk.run(conn, lambda *a: found.append(a))
     assert not found, found
+
+
+def test_term_and_exchange(conn):
+    """Поръчка преди мандата не се брои; покупка през стокова борса (чл. 79, ал. 1, т. 7) не носи точки за риск."""
+    from bgosint import risk, schemes
+    db.upsert_entity(conn, "kpk:борсов съветник", "person", "Борсов Съветник Тестов", "КПК")
+    conn.execute("INSERT INTO tags VALUES('kpk:борсов съветник', 'ПЕП', 'Общински съветник, Борово (2025)', 'КПК')")
+    conn.execute("INSERT INTO links(src, dst, role, since, source) VALUES('kpk:борсов съветник', 'c:207302430', 'декларирани дялове (КПК)', '', 'КПК')")
+    for i, (d, unp) in enumerate((("2023-07-07", "00111-2023-0010"), ("2025-09-24", "00111-2025-0012"))):
+        conn.execute("""INSERT INTO contracts(id, notice, buyer_id, buyer_name, winner_id, winner_name, value, date, procedure, bids)
+                        VALUES(?, ?, 'c:000590540', 'ОБЩИНА БОРОВО', 'c:207302430', 'Д', 150000, ?, 'Договаряне без предварително обявление', 1)""",
+                     (f"x{i}", unp, d))
+        conn.execute("""INSERT INTO cais_contracts(unp, lot, contract_no, supplier_eik, buyer_eik, procedure, legal_basis, estimated,
+                        value, offers, date) VALUES(?, '', ?, '207302430', '000590540', 'Договаряне без предварително обявление',
+                        'Чл. 79, ал. 1, т.7 от ЗОП', 150000, 150000, 1, ?)""", (unp, str(i), d))
+    found = []
+    schemes.own_institution(conn, lambda *a: found.append(a))
+    assert len(found) == 1 and "1 поръчки" in found[0][2] and "още 1 преди мандата" in found[0][2], found
+    risk_found = []
+    risk.run(conn, lambda *a: risk_found.append(a))
+    assert not risk_found and not conn.execute("SELECT count(*) FROM pep_risk").fetchone()[0]

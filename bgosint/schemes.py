@@ -65,6 +65,14 @@ def run(conn, add):
     small_staff(conn, add)
 
 
+def term(conn, oid, municipal):
+    """(начало, край) на длъжността. Начало: встъпителната декларация (до 60 дни преди нея), а за общинските
+    длъжности без такава – началото на мандата от изборите през 2023 г. Край: декларацията при напускане."""
+    start, end = conn.execute("""SELECT date(min(nullif(start, '')), '-60 days'), max(end) FROM positions
+                                 WHERE entity_id = ? AND source = 'КПК'""", (oid,)).fetchone()
+    return start or (TERM_START if municipal else None), end
+
+
 def own_institution(conn, add):
     roles = ",".join(f"'{r}'" for k, r in KPK_ROLES.items() if k != "11")  # без прехвърлените (вече не са негови)
     # дяловете на лицето и на свързаните с него (съпруг, деца), отделно: OR в JOIN обхожда всички връзки
@@ -83,11 +91,15 @@ def own_institution(conn, add):
             continue
         municipal = any(p in pos.lower() for p in MUNICIPAL_POSTS)
         inst_n = db.norm(inst)
-        # само поръчките, докато лицето е на поста (до декларацията при напускане)
-        end = conn.execute("SELECT max(end) FROM positions WHERE entity_id = ? AND source = 'КПК'", (r["oid"],)).fetchone()[0]
-        for k in conn.execute("""SELECT buyer_name, count(*) n, sum(value) v, min(date) a, max(date) b FROM public_contracts
-                                 WHERE winner_id = ? AND id NOT LIKE 'isun:%' AND date <= ? GROUP BY buyer_name""",
-                              (r["cid"], end or "9999")):
+        # броят се само поръчките, спечелени докато лицето е на поста; спечелените преди мандата – само се споменават
+        start, end = term(conn, r["oid"], municipal)
+        for k in conn.execute("""SELECT buyer_name, sum(date BETWEEN ?1 AND ?2) n, sum(CASE WHEN date BETWEEN ?1 AND ?2 THEN value END) v,
+                                        min(CASE WHEN date BETWEEN ?1 AND ?2 THEN date END) a, max(CASE WHEN date BETWEEN ?1 AND ?2 THEN date END) b,
+                                        sum(date < ?1) before FROM public_contracts
+                                 WHERE winner_id = ?3 AND id NOT LIKE 'isun:%' GROUP BY buyer_name""",
+                              (start or "0000", end or "9999", r["cid"])):
+            if not k["n"]:
+                continue
             if municipal:
                 hit = municipality_of(k["buyer_name"]) == (municipality_of(inst) or db.core_name(inst))
             else:  # конкретна институция (не категория като „Училища“): името ѝ се съдържа в името на възложителя
@@ -95,7 +107,8 @@ def own_institution(conn, add):
             if hit:
                 add(r["cid"], "own_institution",
                     f"{r['name']} ({head}) е декларирал(а) пред КПК {r['role'].replace(' (КПК)', '')} във фирмата; "
-                    f"{k['n']} поръчки за {money(k['v'])} от {k['buyer_name']} ({k['a'][:4]}–{k['b'][:4]})", 5)
+                    f"{k['n']} поръчки за {money(k['v'])} от {k['buyer_name']} по време на мандата ({k['a'][:4]}–{k['b'][:4]})"
+                    + (f"; още {k['before']} преди мандата (не се броят)" if k["before"] else ""), 5)
 
 
 TRANSFER = re.compile(r"прехвърлен дял: (.+?) → (.+?) \(")
