@@ -1,8 +1,15 @@
 {% extends "base.html" %}{% import "_m.html" as m %}
 {% block title %}Червени флагове · bulgaria_osint{% endblock %}
+{% block scripts %}<script src="/static/charts.js?v=4"></script>{% endblock %}
 {% block body %}
 <h1>Червени флагове</h1>
 <p class="muted">Автоматични сигнали за проверка. Не са доказателство за нарушение: всеки флаг показва откъде идва.</p>
+<figure class="viz" data-viz="flagbars">
+  <h2>Флаговете по вид <span class="more">брой обекти · кликнете вид, за да филтрирате</span></h2>
+  <script type="application/json">{{ {'counts': counts, 'names': FLAG_NAMES, 'code': code} | tojson }}</script>
+  <div class="viz-body"><p class="muted small">зарежда…</p></div>
+  <div class="viz-legend"></div>
+</figure>
 <p class="chips">
   <a class="chip {{ 'sel' if not code }}" href="/flags">всички</a>
   {% for c in counts %}<a class="chip f-{{ c.code }} {{ 'sel' if code == c.code }}" href="/flags?code={{ c.code }}">{{ FLAG_NAMES.get(c.code, c.code) }} <b>{{ c.n }}</b></a>{% endfor %}

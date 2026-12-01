@@ -152,6 +152,14 @@
     <h2>Потоците на парите <span class="more">ширината е пропорционална на сумата · ▲ над половината</span></h2>
     <div class="viz-body"><p class="muted small">зарежда…</p></div>
   </figure>
+  {% if won %}
+  <figure class="viz" data-viz="timeline" data-id="{{ e.id }}">
+    <h2>Парите във времето <span class="more">кога идват парите спрямо вписването и собствениците</span></h2>
+    <div class="viz-body"><p class="muted small">зарежда…</p></div>
+    <div class="viz-legend"></div>
+    <p class="viz-cap muted small"></p>
+  </figure>
+  {% endif %}
   {% if not anon() and flags | selectattr('code', 'equalto', 'split_threshold') | list %}
   <figure class="viz" data-viz="split" data-id="{{ e.id }}">
     <h2>Поръчки спрямо праговете по ЗОП <span class="more">оцветени са тези в зоната 85–100% под праг</span></h2>
@@ -185,6 +193,7 @@
   <figure class="viz" data-viz="rotation" data-id="{{ e.id }}">
     <h2>Кой печели кога <button type="button" class="ghost viz-replay" hidden>↺ отново</button></h2>
     <div class="viz-body"><p class="muted small">зарежда…</p></div>
+    <div class="viz-legend"></div>
     <p class="viz-cap muted small"></p>
   </figure>
   {% endif %}
@@ -235,5 +244,5 @@
 <script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
 <script src="/static/graph.js?v=11"></script>
 <script src="/static/kpk.js?v=5"></script>
-<script src="/static/charts.js?v=2"></script>
+<script src="/static/charts.js?v=4"></script>
 {% endblock %}

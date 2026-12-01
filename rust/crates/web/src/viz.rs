@@ -23,6 +23,71 @@ pub fn routes() -> Router<State> {
         .route("/api/flows/{*eid}", get(flows))
         .route("/api/split/{*eid}", get(split))
         .route("/api/rotation/{*eid}", get(rotation))
+        .route("/api/months", get(months))
+        .route("/api/timeline/{*eid}", get(timeline))
+}
+
+/// Обществените поръчки по месеци: сума, брой и дял с една оферта (от тези, за които броят оферти е известен).
+pub fn months_data(c: &Connection) -> anyhow::Result<J> {
+    let today = chrono::Local::now().format("%Y-%m").to_string();
+    let found = rows(
+        c,
+        "SELECT substr(date, 1, 7) m, count(*) n, sum(value) v, avg(CASE WHEN bids IS NOT NULL THEN bids = 1 END) single
+         FROM public_contracts WHERE date >= '2019-01' AND substr(date, 1, 7) <= ? GROUP BY m ORDER BY m",
+        [today],
+    )?;
+    Ok(J::from(found.into_iter().map(J::Object).collect::<Vec<_>>()))
+}
+
+async fn months(S(st): S<State>) -> Out {
+    let v = match st.cached("months") {
+        Some(v) => v,
+        None => {
+            let v = db(&st, months_data).await?;
+            st.store("months".into(), v.clone());
+            v
+        }
+    };
+    Ok(Json(v).into_response())
+}
+
+/// Животът на фирмата с парите: учредяване, собственици и управа (периоди), поръчки и еврофондове.
+async fn timeline(S(st): S<State>, Path(eid): Path<String>) -> Out {
+    let out = db(&st, move |c| {
+        let e = rows(c, "SELECT name, registered FROM entities WHERE id=?", [&eid])?.into_iter().next();
+        let people: Vec<J> = rows(
+            c,
+            "SELECT l.src id, e.name, l.role, l.since, l.until FROM links l JOIN entities e ON e.id = l.src
+             WHERE l.dst = ? AND l.role NOT LIKE '≈%' AND l.role NOT IN ('изпълнител по поръчка', 'дарител')
+             ORDER BY l.since DESC LIMIT 12",
+            [&eid],
+        )?
+        .into_iter()
+        .map(|mut r| {
+            let g = bgosint_core::graph::group(s(&r, "role"));
+            r.insert("group".into(), g.into());
+            J::Object(r)
+        })
+        .collect();
+        let contracts = rows(
+            c,
+            "SELECT date, value v, buyer_id, buyer_name buyer, title, bids FROM contracts
+             WHERE winner_id = ? AND date != '' AND value > 0 ORDER BY value DESC LIMIT 400",
+            [&eid],
+        )?;
+        let eu = rows(
+            c,
+            "SELECT start date, eu_budget v, name title, programme FROM eu_projects
+             WHERE beneficiary_id = ? AND start != '' AND eu_budget > 0 ORDER BY eu_budget DESC LIMIT 200",
+            [&eid],
+        )?;
+        Ok(json!({
+            "name": e.as_ref().map(|e| e["name"].clone()), "registered": e.as_ref().map(|e| e["registered"].clone()),
+            "people": people, "contracts": contracts, "eu": eu,
+        }))
+    })
+    .await?;
+    Ok(Json(out).into_response())
 }
 
 /// Контрагентите по сума: първите TOP поотделно и „още N“.
@@ -107,35 +172,49 @@ async fn rotation(S(st): S<State>, Path(eid): Path<String>) -> Out {
                 "SELECT t.notice, t.bidder_id, t.won,
                    (SELECT min(date) FROM contracts k WHERE k.notice = t.notice) date,
                    (SELECT title FROM contracts k WHERE k.notice = t.notice LIMIT 1) title,
-                   (SELECT buyer_name FROM contracts k WHERE k.notice = t.notice LIMIT 1) buyer
+                   (SELECT buyer_name FROM contracts k WHERE k.notice = t.notice LIMIT 1) buyer,
+                   (SELECT count(*) FROM tenders x WHERE x.notice = t.notice) nb,
+                   (SELECT coalesce(sum(won), 0) FROM tenders x WHERE x.notice = t.notice) nw
                  FROM tenders t WHERE t.notice IN (SELECT notice FROM tenders WHERE bidder_id = ?) AND t.bidder_id IN ({qm})"
             ),
             params_from_iter(&args),
         )?;
         // процедура -> участниците от редовете (поне двама, иначе не показва съперничество)
-        let mut by: BTreeMap<String, (J, J, J, Vec<J>)> = BTreeMap::new();
+        // процедура -> данните ѝ (вкл. всички участници и победители) и участниците от пистите
+        let mut by: BTreeMap<String, (J, Vec<J>)> = BTreeMap::new();
         for r in &found {
-            let e = by.entry(s(r, "notice").to_string()).or_insert_with(|| (r["date"].clone(), r["title"].clone(), r["buyer"].clone(), vec![]));
-            e.3.push(json!({"id": r["bidder_id"], "won": f(r, "won") != 0.0}));
+            let e = by.entry(s(r, "notice").to_string()).or_insert_with(|| {
+                (json!({"date": r["date"], "title": r["title"], "buyer": r["buyer"], "bidders": r["nb"], "winners": r["nw"]}), vec![])
+            });
+            e.1.push(json!({"id": r["bidder_id"], "won": f(r, "won") != 0.0}));
         }
         let mut notices: Vec<J> = by
             .into_iter()
-            .filter(|(_, x)| x.3.len() >= 2)
-            .map(|(n, (date, title, buyer, bids))| json!({"notice": n, "date": date, "title": title, "buyer": buyer, "bids": bids}))
+            .filter(|(_, x)| x.1.len() >= 2)
+            .map(|(n, (mut info, bids))| {
+                info["notice"] = json!(n);
+                info["bids"] = json!(bids);
+                info
+            })
             .collect();
         notices.sort_by(|a, b| a["date"].as_str().unwrap_or("9999").cmp(b["date"].as_str().unwrap_or("9999")));
         let skip = notices.len().saturating_sub(MAX_NOTICES as usize); // най-новите
         let notices: Vec<J> = notices.into_iter().skip(skip).collect();
-        let wins: HashMap<String, usize> = notices
-            .iter()
-            .flat_map(|n| n["bids"].as_array().cloned().unwrap_or_default())
-            .filter(|b| b["won"] == true)
-            .fold(HashMap::new(), |mut m, b| {
-                *m.entry(b["id"].as_str().unwrap_or("").to_string()).or_default() += 1;
-                m
-            });
-        let mut lanes = vec![json!({"id": eid, "name": me, "shared": notices.len(), "wins": wins.get(&eid).copied().unwrap_or(0)})];
-        lanes.extend(rivals.iter().map(|r| json!({"id": r["id"], "name": r["name"], "shared": r["n"], "wins": wins.get(s(r, "id")).copied().unwrap_or(0)})));
+        // за всяка писта: печели сам / дели процедурата (обособени позиции: няколко победители) / губи
+        let mut tally: HashMap<String, [usize; 3]> = HashMap::new();
+        for n in &notices {
+            let shared = n["winners"].as_f64().unwrap_or(0.0) > 1.0;
+            for b in n["bids"].as_array().into_iter().flatten() {
+                let t = tally.entry(b["id"].as_str().unwrap_or("").to_string()).or_default();
+                t[if b["won"] != true { 2 } else if shared { 1 } else { 0 }] += 1;
+            }
+        }
+        let lane = |id: &J, name: &J| {
+            let t = tally.get(id.as_str().unwrap_or("")).copied().unwrap_or_default();
+            json!({"id": id, "name": name, "alone": t[0], "shared": t[1], "lost": t[2]})
+        };
+        let mut lanes = vec![lane(&json!(eid), &json!(me))];
+        lanes.extend(rivals.iter().map(|r| lane(&r["id"], &r["name"])));
         Ok(json!({"lanes": lanes, "notices": notices, "skipped": skip}))
     })
     .await?;

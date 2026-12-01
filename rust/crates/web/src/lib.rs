@@ -8,7 +8,7 @@ mod entity;
 mod journalist;
 mod pages;
 mod req;
-mod viz;
+pub(crate) mod viz;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};

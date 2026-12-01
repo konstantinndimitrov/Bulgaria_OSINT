@@ -438,3 +438,49 @@ img, svg, canvas, video { max-width: 100%; }
 .rotation .playhead { stroke: var(--accent); stroke-width: 1.5; opacity: 0; transition: opacity .3s; }
 .rotation .playhead.on { opacity: .8; }
 @media (prefers-reduced-motion: reduce) { .split .halo { animation: none; } .flow, .split .dot circle, .split .limit-line { transition: none; } }
+.rotation .share-ring { opacity: .85; }
+.rotation .col.shared .thread { stroke-dasharray: 2 3; }
+.viz-legend .lg { width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; }
+.viz-legend .lg.won { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.viz-legend .lg.shared { border: 1.5px solid var(--accent); background: radial-gradient(var(--accent) 30%, transparent 36%); }
+.viz-legend .lg.lost { border: 1.5px solid var(--accent); background: var(--bg); }
+
+/* 4. по месеци */
+.months .grid { stroke: var(--line); }
+.months .year { stroke: var(--line2); stroke-dasharray: 2 4; }
+.months .tick { font-size: 10.5px; fill: var(--muted); }
+.months .tick.pct { fill: color-mix(in srgb, var(--warn) 70%, var(--muted)); }
+.months .mbar { transition: transform .6s cubic-bezier(.2,.8,.2,1); transform-box: fill-box; transform-origin: 50% 100%; }
+.months .clip-mark { font-size: 9px; fill: var(--accent); }
+.months .single-line { fill: none; stroke: var(--warn); stroke-width: 2; stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--warn) 70%, transparent)); transition: stroke-dashoffset 1.8s ease; }
+.months .m-hover { fill: color-mix(in srgb, var(--text) 7%, transparent); opacity: 0; pointer-events: none; }
+.months .m-dot { fill: var(--warn); stroke: var(--bg); stroke-width: 2; opacity: 0; pointer-events: none; }
+/* 5. парите във времето */
+.tline .grid { stroke: var(--line); }
+.tline .tick { font-size: 10.5px; fill: var(--muted); }
+.tline .p-name { font: 500 11.5px var(--sans); fill: var(--text); }
+.tline .p-bar { transition: transform .7s cubic-bezier(.2,.8,.2,1); transform-box: fill-box; transform-origin: 0 50%; }
+.tline .person.own .p-bar { fill: var(--own); }
+.tline .person.mgmt .p-bar { fill: var(--mgmt); }
+.tline .person:hover .p-bar { filter: brightness(1.3); }
+.tline .money-bg { fill: color-mix(in srgb, var(--bg) 60%, transparent); stroke: var(--line); }
+.tline .reg-line { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.tline .reg-label { font: 600 10.5px var(--mono); fill: var(--accent); }
+.tline .own-line { stroke: var(--own); stroke-width: 1; stroke-dasharray: 2 4; opacity: .6; }
+.tline .bubble { transition: opacity .4s, transform .5s cubic-bezier(.3,1.5,.5,1); transform-box: fill-box; transform-origin: center; }
+.tline .bubble.c .mark { fill: color-mix(in srgb, var(--accent) 55%, transparent); stroke: var(--accent); stroke-width: 1; }
+.tline .bubble.eu .mark { fill: color-mix(in srgb, var(--pep) 55%, transparent); stroke: var(--pep); stroke-width: 1; }
+.tline .bubble.fast .mark { fill: color-mix(in srgb, var(--warn) 65%, transparent); stroke: var(--warn); }
+.tline .fast-ring { fill: none; stroke: var(--warn); stroke-width: 1.2; stroke-dasharray: 3 2; animation: spin 8s linear infinite; transform-box: fill-box; transform-origin: center; }
+.tline .bubble:hover .mark { stroke-width: 2.5; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* 6. флаговете по вид */
+.flagbars .fbar-hit { fill: transparent; }
+.flagbars .fbar:hover .fbar-hit { fill: color-mix(in srgb, var(--panel2) 90%, transparent); }
+.flagbars .fbar-name { font: 500 12.5px var(--sans); fill: var(--text); }
+.flagbars .fbar-n { font: 600 11.5px var(--mono); fill: var(--muted); }
+.flagbars .fbar-bar { opacity: .8; transition: transform .7s cubic-bezier(.2,.8,.2,1), opacity .2s; transform-box: fill-box; transform-origin: 0 50%; }
+.flagbars .fbar:hover .fbar-bar, .flagbars .fbar.sel .fbar-bar { opacity: 1; filter: drop-shadow(0 0 6px currentColor); }
+.flagbars .fbar.sel .fbar-name { fill: var(--accent); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .tline .fast-ring { animation: none; } }

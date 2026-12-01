@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% import "_m.html" as m %}
 {% block title %}Обществени поръчки · bulgaria_osint{% endblock %}
+{% block scripts %}<script src="/static/charts.js?v=4"></script>{% endblock %}
 {% block body %}
 <h1>Обществени поръчки</h1>
 <form class="card filters" action="/contracts">
@@ -9,6 +10,11 @@
   <label class="ctl">мин. стойност € <input type="number" name="min_value" value="{{ min_value | int if min_value else '' }}" min="0" step="1000"></label>
   <button>Филтрирай</button>
 </form>
+<figure class="viz" data-viz="months">
+  <h2>Парите по месеци <span class="more">стълбове: сума · линия: дял с една оферта · ▲ отрязан връх</span></h2>
+  <div class="viz-body"><p class="muted small">зарежда…</p></div>
+  <p class="viz-cap muted small"></p>
+</figure>
 <p class="muted">{{ total[0] | money }} договора за {{ total[1] | money }} € · източник: TED (Официален вестник на ЕС), възложени поръчки на български възложители.</p>
 <table class="tbl">
   <thead><tr><th>Дата</th><th>Изпълнител</th><th>Възложител</th><th>Предмет</th><th class="num">Оферти</th><th class="num">Стойност, €</th></tr></thead>

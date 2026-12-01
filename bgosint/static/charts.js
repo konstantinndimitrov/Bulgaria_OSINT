@@ -76,7 +76,10 @@
   };
 
   async function load(box) {
-    const r = await fetch(`/api/${box.dataset.viz}/${encodeURIComponent(box.dataset.id).replace("%3A", ":")}`);
+    const inline = box.querySelector("script[type='application/json']");
+    if (inline) return JSON.parse(inline.textContent);
+    const id = box.dataset.id ? `/${encodeURIComponent(box.dataset.id).replace("%3A", ":")}` : "";
+    const r = await fetch(`/api/${box.dataset.viz}${id}`);
     if (!r.ok) throw new Error(r.status);
     return r.json();
   }
@@ -266,7 +269,7 @@
       el("line", { x1: LW, x2: W - 8, y1: laneY(i), y2: laneY(i), class: "lane-line" }, g);
       el("circle", { cx: 14, cy: laneY(i), r: 5, fill: color(i) }, g);
       const t = text(g, 26, laneY(i) - 2, cut(l.name || l.id, 30), "lane-name");
-      text(g, 26, laneY(i) + 13, `печели ${l.wins} от ${i === 0 ? N.length : l.shared} общи`, "lane-meta");
+      text(g, 26, laneY(i) + 13, `сам ${l.alone} · дели ${l.shared} · губи ${l.lost}`, "lane-meta");
       if (l.id && i > 0) {
         t.style.cursor = "pointer";
         t.addEventListener("click", () => (location.href = `/e/${encodeURIComponent(l.id)}`));
@@ -282,31 +285,43 @@
         lastYear = yr;
       }
     });
-    // процедурите: вертикална нишка между участниците; запълнен кръг – печели, празен – губи
+    // процедурите: вертикална нишка между участниците. Плътен кръг – печели сам; малка точка с пръстен – дели
+    // (обособени позиции: всеки печели своя част, не е съперничество); празен – губи
     const stripY = TOP + L.length * ROW + 8;
-    text(svg, LW - 8, stripY + 14, "ПОБЕДИТЕЛ", "viz-h", "end");
+    text(svg, LW - 8, stripY + 14, "ПЕЧЕЛИ", "viz-h", "end");
     const cols = N.map((n, j) => {
-      const g = el("g", { class: "col" }, svg);
+      const shared = (n.winners || 0) > 1;
+      const g = el("g", { class: `col${shared ? " shared" : ""}` }, svg);
       const lanes = n.bids.map((b) => idx.get(b.id)).filter((i) => i !== undefined);
       const y0 = laneY(Math.min(...lanes)), y1 = laneY(Math.max(...lanes));
       el("rect", { x: xs(j) - step / 2, y: TOP - 4, width: step, height: L.length * ROW + STRIP + 4, class: "col-hit" }, g);
       el("line", { x1: xs(j), x2: xs(j), y1: y0, y2: y1, class: "thread" }, g);
       const r = Math.max(3, Math.min(7, step * 0.32));
-      let winner = null;
+      const winners = [];
       n.bids.forEach((b) => {
         const i = idx.get(b.id);
         if (i === undefined) return;
-        if (b.won) winner = i;
-        el("circle", { cx: xs(j), cy: laneY(i), r, class: b.won ? "won" : "lost", fill: b.won ? color(i) : v("--bg"), stroke: color(i) }, g);
+        if (b.won) winners.push(i);
+        if (b.won && shared) {
+          el("circle", { cx: xs(j), cy: laneY(i), r: r + 1, fill: v("--bg"), stroke: color(i), "stroke-width": 1.2, class: "share-ring" }, g);
+          el("circle", { cx: xs(j), cy: laneY(i), r: r * 0.5, fill: color(i) }, g);
+        } else {
+          el("circle", { cx: xs(j), cy: laneY(i), r, class: b.won ? "won" : "lost", fill: b.won ? color(i) : v("--bg"), stroke: color(i) }, g);
+        }
       });
-      // лента с победителя: редуването се вижда като смяна на цветовете
-      el("rect", { x: xs(j) - step / 2 + 1, y: stripY, width: Math.max(step - 2, 1), height: 20, rx: 2,
-        fill: winner === null ? v("--line") : color(winner), class: "strip" }, g);
+      // лентата: един победител – цял цвят (редуването се вижда като смяна на цветовете);
+      // делена процедура – ивици с цветовете на победителите, сиво за победителите извън пистите
+      const x0 = xs(j) - step / 2 + 1, w = Math.max(step - 2, 1);
+      const parts = winners.length ? winners.map(color) : [v("--line")];
+      if (shared && n.winners > winners.length) parts.push(v("--line2"));
+      parts.forEach((c, p) => el("rect", { x: x0, y: stripY + (20 / parts.length) * p, width: w, height: 20 / parts.length, fill: c, class: "strip" }, g));
+      const who = winners.map((i) => L[i].name || L[i].id);
       g.addEventListener("mousemove", (e) => tip.show(e, [
         [n.buyer || "възложител неизвестен", "tip-h"],
         [`${(n.date || "").slice(0, 10)} · ${n.notice}`, "mono"],
         [cut(n.title, 110), "muted"],
-        [winner === null ? "печели друг участник" : `печели ${L[winner].name || L[winner].id}`, winner === null ? "muted" : "ok-t"],
+        [shared ? `обособени позиции: ${n.winners} от ${n.bidders} участници печелят по част` : "", "warn-t"],
+        [who.length ? `печели ${who.join(", ")}` : "печели друг участник", who.length ? "ok-t" : "muted"],
       ].filter((l) => l[0])));
       g.addEventListener("mouseleave", () => tip.hide());
       return g;
@@ -329,16 +344,213 @@
     };
     const replay = box.querySelector(".viz-replay");
     if (replay) { replay.hidden = still; replay.onclick = play; }
-    const leader = L.reduce((a, l, i) => (l.wins > L[a].wins ? i : a), 0);
+    const legend = box.querySelector(".viz-legend");
+    if (legend) legend.innerHTML =
+      '<span><i class="lg won"></i>печели сам</span><span><i class="lg shared"></i>дели (обособени позиции)</span><span><i class="lg lost"></i>губи</span>';
+    const sharedN = N.filter((n) => (n.winners || 0) > 1).length, real = N.length - sharedN;
+    const leader = L.reduce((a, l, i) => (l.alone > L[a].alone ? i : a), 0);
     box.querySelector(".viz-cap").textContent =
       `${N.length} общи процедури${D.skipped ? ` (последните; по-старите ${D.skipped} не са показани)` : ""}. ` +
-      `Най-много печели ${L[leader].name || L[leader].id} (${L[leader].wins}). Редуването на цветовете в долната лента е сигнал за проверка, не доказателство.`;
+      `${sharedN} са с обособени позиции: всеки печели своя част, затова там няма истинско съперничество. ` +
+      (real
+        ? `В останалите ${real} печели един; най-често ${L[leader].name || L[leader].id} (${L[leader].alone}). Редуване на цветовете там е сигнал за проверка, не доказателство.`
+        : "Няма процедура с един победител, затова редуване не може да се прецени.");
     svg.setAttribute("aria-label", box.querySelector(".viz-cap").textContent);
     box.querySelector(".viz-body").replaceChildren(svg);
     play();
   }
 
-  const DRAW = { flows, split, rotation };
+  // ---------- 4. Парите по месеци: стълбове със сумата, линия с дела на поръчките с една оферта ----------
+  function months(box, M) {
+    if (!M.length) return empty(box, "Няма поръчки.");
+    const W = 1000, H = 300, ML = 70, MR = 52, MT = 16, MB = 30;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", class: "months" });
+    const tip = tooltip(box);
+    const defs = el("defs", {}, svg);
+    const grad = el("linearGradient", { id: "mbar", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    el("stop", { offset: "0%", "stop-color": v("--accent"), "stop-opacity": 0.95 }, grad);
+    el("stop", { offset: "100%", "stop-color": v("--accent"), "stop-opacity": 0.18 }, grad);
+    // мащаб до 97-ия процентил: единични огромни месеци не смачкват останалите (отрязаните са отбелязани)
+    const vs = M.map((m) => m.v || 0).sort((a, b) => a - b);
+    const cap = Math.max(vs[Math.floor(vs.length * 0.97)] || 1, 1);
+    const bw = (W - ML - MR) / M.length;
+    const x = (i) => ML + i * bw;
+    const y = (val) => MT + (1 - Math.min(val, cap) / cap) * (H - MT - MB);
+    const yp = (p) => MT + (1 - p) * (H - MT - MB);
+    const axis = el("g", { class: "axis" }, svg);
+    [0.25, 0.5, 0.75, 1].forEach((f) => {
+      el("line", { x1: ML, x2: W - MR, y1: y(cap * f), y2: y(cap * f), class: "grid" }, axis);
+      text(axis, ML - 8, y(cap * f) + 4, money(cap * f), "tick", "end");
+      text(axis, W - MR + 8, yp(f) + 4, pct(f), "tick pct");
+    });
+    M.forEach((m, i) => {
+      if (m.m.endsWith("-01")) {
+        el("line", { x1: x(i), x2: x(i), y1: MT, y2: H - MB, class: "year" }, axis);
+        text(axis, x(i) + 4, H - MB + 18, m.m.slice(0, 4), "tick");
+      }
+    });
+    const bars = el("g", {}, svg);
+    M.forEach((m, i) => {
+      const h = H - MB - y(m.v || 0);
+      const r = el("rect", { x: x(i) + bw * 0.12, width: bw * 0.76, y: H - MB - h, height: h, rx: Math.min(2, bw / 4), fill: "url(#mbar)", class: "mbar" }, bars);
+      if ((m.v || 0) > cap) el("text", { x: x(i) + bw / 2, y: MT - 3, "text-anchor": "middle", class: "clip-mark" }, bars).textContent = "▲";
+      if (!still) {
+        r.style.transform = "scaleY(0)";
+        setTimeout(() => (r.style.transform = ""), 80 + i * Math.min(14, 900 / M.length));
+      }
+    });
+    // делът с една оферта: светеща линия
+    const pts = M.map((m, i) => (m.single == null ? null : [x(i) + bw / 2, yp(m.single)])).filter(Boolean);
+    const line = el("path", { d: "M" + pts.map((p) => p.join(",")).join(" L"), class: "single-line" }, svg);
+    if (!still) {
+      const len = line.getTotalLength();
+      line.style.strokeDasharray = len;
+      line.style.strokeDashoffset = len;
+      setTimeout(() => (line.style.strokeDashoffset = 0), 700);
+    }
+    const hover = el("rect", { x: 0, y: MT, width: bw, height: H - MT - MB, class: "m-hover" }, svg);
+    const dot = el("circle", { r: 4, class: "m-dot" }, svg);
+    svg.addEventListener("mousemove", (e) => {
+      const p = svg.createSVGPoint();
+      p.x = e.clientX; p.y = e.clientY;
+      const lx = p.matrixTransform(svg.getScreenCTM().inverse()).x;
+      const i = Math.max(0, Math.min(M.length - 1, Math.floor((lx - ML) / bw)));
+      const m = M[i];
+      hover.setAttribute("x", x(i));
+      hover.style.opacity = 1;
+      if (m.single != null) { dot.setAttribute("cx", x(i) + bw / 2); dot.setAttribute("cy", yp(m.single)); dot.style.opacity = 1; } else dot.style.opacity = 0;
+      tip.show(e, [[m.m, "tip-h"], [`${full(m.v || 0)} · ${num.format(m.n)} поръчки`],
+        [m.single != null ? `с една оферта: ${pct(m.single)}` : "", "warn-t"]].filter((l) => l[0]));
+    });
+    svg.addEventListener("mouseleave", () => { tip.hide(); hover.style.opacity = 0; dot.style.opacity = 0; });
+    const peak = M.reduce((a, m) => ((m.v || 0) > (a.v || 0) ? m : a), M[0]);
+    const avg = (xs) => { const s = xs.filter((m) => m.single != null); return s.length ? s.reduce((a, m) => a + m.single, 0) / s.length : null; };
+    const last = avg(M.slice(-12)), prev = avg(M.slice(-24, -12));
+    box.querySelector(".viz-cap").textContent = `Най-много за месец: ${peak.m} (${money(peak.v || 0)}).` +
+      (last != null && prev != null ? ` Дял с една оферта за последните 12 месеца: ${pct(last)} (година по-рано ${pct(prev)}).` : "");
+    svg.setAttribute("aria-label", box.querySelector(".viz-cap").textContent);
+    box.querySelector(".viz-body").replaceChildren(svg);
+  }
+
+  // ---------- 5. Парите във времето: учредяване, хора (периоди), поръчки и еврофондове ----------
+  function timeline(box, D) {
+    const money_ = [...D.contracts.map((c) => ({ ...c, kind: "c" })), ...D.eu.map((p) => ({ ...p, kind: "eu" }))].filter((m) => m.date);
+    if (!money_.length) return empty(box, "Няма поръчки и еврофондове с дата.");
+    const people = D.people.slice().reverse();
+    const W = 1000, LW = 190, MR = 20, ROW = 18, PT = 22, MONEY = 190, MB = 28;
+    const H = PT + people.length * ROW + 14 + MONEY + MB;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", class: "tline" });
+    const tip = tooltip(box);
+    const now = new Date();
+    const dates = [...money_.map((m) => day(m.date)), ...people.map((p) => day(p.since)).filter((d) => !isNaN(d))];
+    if (D.registered) dates.push(day(D.registered));
+    const t0 = new Date(Math.min(...dates) - 120 * 864e5), t1 = now;
+    const x = (d) => LW + ((day(d) - t0) / (t1 - t0)) * (W - LW - MR);
+    const xd = (d) => LW + ((d - t0) / (t1 - t0)) * (W - LW - MR);
+    const axis = el("g", { class: "axis" }, svg);
+    for (let yr = t0.getFullYear() + 1; yr <= t1.getFullYear(); yr++) {
+      const xx = x(`${yr}-01-01`);
+      el("line", { x1: xx, x2: xx, y1: PT - 6, y2: H - MB, class: "grid" }, axis);
+      text(axis, xx, H - MB + 18, String(yr), "tick", "middle");
+    }
+    // хората: лента от вписването до заличаването (или днес)
+    const changes = [];
+    people.forEach((p, i) => {
+      const yy = PT + i * ROW;
+      const a = p.since ? day(p.since) : t0, b = p.until ? day(p.until) : now;
+      const own = p.group === "own";
+      if (own && p.since) changes.push(day(p.since));
+      const g = el("g", { class: `person ${own ? "own" : "mgmt"}` }, svg);
+      text(g, LW - 10, yy + 12, cut(p.name, 26), "p-name", "end");
+      const bar = el("rect", { x: xd(a), y: yy + 4, width: Math.max(xd(b) - xd(a), 3), height: ROW - 8, rx: 4, class: "p-bar" }, g);
+      if (!still) { bar.style.transform = "scaleX(0)"; setTimeout(() => (bar.style.transform = ""), 100 + i * 70); }
+      g.addEventListener("mousemove", (e) => tip.show(e, [[p.name, "tip-h"], [p.role], [`${(p.since || "?").slice(0, 10)} – ${p.until ? p.until.slice(0, 10) : "сега"}`, "mono"]]));
+      g.addEventListener("mouseleave", () => tip.hide());
+    });
+    const my0 = PT + people.length * ROW + 14, my1 = my0 + MONEY;
+    el("rect", { x: LW, y: my0, width: W - LW - MR, height: MONEY, class: "money-bg" }, svg);
+    text(svg, LW - 10, my0 + 14, "ПАРИ", "viz-h", "end");
+    // вписване и смяна на собственика: вертикални маркери
+    const reg = D.registered ? day(D.registered) : null;
+    if (reg) {
+      el("line", { x1: xd(reg), x2: xd(reg), y1: PT - 6, y2: my1, class: "reg-line" }, svg);
+      text(svg, xd(reg) + 5, my1 - 6, `вписана ${D.registered.slice(0, 10)}`, "reg-label");
+    }
+    changes.forEach((d) => el("line", { x1: xd(d), x2: xd(d), y1: my0, y2: my1, class: "own-line" }, svg));
+    // парите: логаритмична скала (от хиляди до милиони); „бързите“ – до 180 дни след вписването или 90 след нов собственик
+    const vmax = Math.max(...money_.map((m) => m.v)), vmin = Math.max(Math.min(...money_.map((m) => m.v)), 100);
+    const ly = (val) => my1 - 14 - ((Math.log10(Math.max(val, vmin)) - Math.log10(vmin)) / Math.max(Math.log10(vmax) - Math.log10(vmin), 1)) * (MONEY - 30);
+    const fast = (m) => {
+      const d = day(m.date);
+      if (reg && d >= reg && d - reg <= 180 * 864e5) return "до 180 дни след вписването";
+      if (changes.some((c) => d >= c && d - c <= 90 * 864e5)) return "до 90 дни след нов собственик";
+      return "";
+    };
+    const sorted = money_.slice().sort((a, b) => day(a.date) - day(b.date));
+    const rr = (val) => 3 + 15 * Math.sqrt(val / vmax);
+    sorted.forEach((m, i) => {
+      const cx = x(m.date), cy = ly(m.v), why = fast(m);
+      const g = el("g", { class: `bubble ${m.kind}${why ? " fast" : ""}` }, svg);
+      if (why) el("circle", { cx, cy, r: rr(m.v) + 5, class: "fast-ring" }, g);
+      if (m.kind === "eu") {
+        const s = rr(m.v) * 1.2;
+        el("path", { d: `M${cx},${cy - s} L${cx + s},${cy} L${cx},${cy + s} L${cx - s},${cy} Z`, class: "mark" }, g);
+      } else el("circle", { cx, cy, r: rr(m.v), class: "mark" }, g);
+      if (!still) { g.style.opacity = 0; g.style.transform = "scale(.2)"; setTimeout(() => { g.style.opacity = ""; g.style.transform = ""; }, 500 + i * Math.min(30, 1600 / sorted.length)); }
+      g.addEventListener("mousemove", (e) => tip.show(e, [
+        [m.kind === "eu" ? "Еврофондове" : (m.buyer || "Поръчка"), "tip-h"],
+        [`${(m.date || "").slice(0, 10)} · ${full(m.v)}${m.kind === "c" && m.bids === 1 ? " · една оферта" : ""}`],
+        [why, "warn-t"], [cut(m.title, 110), "muted"],
+      ].filter((l) => l[0])));
+      g.addEventListener("mouseleave", () => tip.hide());
+    });
+    const nFast = sorted.filter((m) => fast(m)).length;
+    box.querySelector(".viz-legend").innerHTML =
+      '<span><i style="background:var(--accent)"></i>поръчка</span><span><i style="background:var(--pep);border-radius:2px;transform:rotate(45deg)"></i>еврофондове</span>' +
+      '<span><i style="background:var(--own)"></i>собственик</span><span><i style="background:var(--mgmt)"></i>управа</span>' +
+      '<span><i style="background:transparent;border:1.5px solid var(--warn)"></i>скоро след вписване / нов собственик</span>';
+    box.querySelector(".viz-cap").textContent = `${sorted.length} плащания, размерът е по сумата.` +
+      (nFast ? ` ${nFast} идват скоро след вписването или след нов собственик: сигнал за проверка, не доказателство.` : "") +
+      (reg ? "" : " Датата на вписване не е известна (в отворените данни на ТР има само промените от 2021 г.).");
+    svg.setAttribute("aria-label", box.querySelector(".viz-cap").textContent);
+    box.querySelector(".viz-body").replaceChildren(svg);
+  }
+
+  // ---------- 6. Флаговете по вид: хоризонтални стълбове, клик филтрира списъка ----------
+  const FLAG_GROUPS = {
+    politics: ["pep", "declared", "own_institution", "local_politician", "local_contract", "revolving_door", "mp_interest", "pep_money", "pep_family", "pep_risk", "kpk_stake_relative", "media_political"],
+    tenders: ["single_bid", "single_bid_pair", "new_winner", "concentration", "split_threshold", "collusion", "bid_rotation", "cover_bidder", "owner_before_win", "small_staff", "eu_new"],
+    ownership: ["offshore", "offshore_leaks", "mass_address", "many_roles", "owner_churn", "liquidation", "phoenix", "family_transfer", "parked_ownership"],
+    money: ["donor", "donor_money", "donation_then_contract", "donation_to_ruling"],
+    sanctions: ["sanctioned", "terror"],
+  };
+  const GROUP_NAMES = { politics: "политика", tenders: "поръчки", ownership: "собственост", money: "дарения", sanctions: "санкции" };
+  const GROUP_COLORS = { politics: "--pep", tenders: "--accent", ownership: "--company", money: "--donation", sanctions: "--danger" };
+  function flagbars(box, D) {
+    const rows = D.counts.slice().sort((a, b) => b.n - a.n);
+    if (!rows.length) return empty(box, "Няма флагове.");
+    const group = (c) => Object.keys(FLAG_GROUPS).find((g) => FLAG_GROUPS[g].includes(c)) || "tenders";
+    const W = 1000, LW = 360, ROW = 22, H = rows.length * ROW + 8;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", class: "flagbars" });
+    const max = Math.sqrt(rows[0].n);
+    rows.forEach((r, i) => {
+      const yy = 4 + i * ROW, w = (Math.sqrt(r.n) / max) * (W - LW - 90);
+      const col = v(GROUP_COLORS[group(r.code)]);
+      const a = el("a", { href: `/flags?code=${encodeURIComponent(r.code)}`, class: `fbar${D.code === r.code ? " sel" : ""}` }, svg);
+      el("rect", { x: 0, y: yy - 2, width: W, height: ROW, class: "fbar-hit" }, a);
+      text(a, LW - 12, yy + 13, cut(D.names[r.code] || r.code, 52), "fbar-name", "end");
+      const bar = el("rect", { x: LW, y: yy + 3, width: Math.max(w, 2), height: ROW - 8, rx: 3, fill: col, class: "fbar-bar" }, a);
+      const n = text(a, LW + Math.max(w, 2) + 8, yy + 13, "", "fbar-n");
+      countUp(n, r.n, (x) => num.format(x), 100 + i * 25);
+      if (!still) { bar.style.transform = "scaleX(0)"; setTimeout(() => (bar.style.transform = ""), 100 + i * 25); }
+    });
+    box.querySelector(".viz-legend").innerHTML = Object.keys(GROUP_NAMES)
+      .map((g) => `<span><i style="background:var(${GROUP_COLORS[g]})"></i>${GROUP_NAMES[g]}</span>`).join("");
+    svg.setAttribute("aria-label", rows.map((r) => `${D.names[r.code] || r.code}: ${r.n}`).join("; "));
+    box.querySelector(".viz-body").replaceChildren(svg);
+  }
+
+  const DRAW = { flows, split, rotation, months, timeline, flagbars };
   document.querySelectorAll(".viz[data-viz]").forEach((box) => whenVisible(box, async () => {
     try {
       DRAW[box.dataset.viz](box, await load(box));
