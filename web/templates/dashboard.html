@@ -6,12 +6,12 @@
     <input name="q" placeholder="Име на лице или фирма, ЕИК (кирилица или латиница)" autofocus aria-label="Търсене">
     <button>Търси</button>
   </form>
-  <p class="muted">Или <a href="/path">намерете как са свързани двама</a> · <a href="/cases">отворете казус</a> · <a href="/docs">качете документ</a></p>
+  <p class="muted">Можете и да <a href="/path">намерите как са свързани двама</a> · <a href="/cases">отворите казус</a> · <a href="/docs">качите документ</a>.</p>
 </section>
 
 <section>
   <h2>Следи за разследване <a class="more" href="/leads">всички →</a></h2>
-  <div class="leads">{% for l in leads %}{{ m.lead_card(l) }}{% else %}<p class="muted">Няма следи. Те се сглобяват от флаговете и търсят обществени пари и политически връзки: нужни са импортирани поръчки (TED/ЦАИС), еврофондове, дарения и ПЕП, след което флаговете се преизчисляват.</p>{% endfor %}</div>
+  <div class="leads">{% for l in leads %}{{ m.lead_card(l) }}{% else %}<p class="muted">Все още няма следи. Те се сглобяват от флаговете и изискват заредени поръчки, еврофондове, дарения и политически лица.</p>{% endfor %}</div>
 </section>
 
 <section class="kpis">
@@ -67,7 +67,7 @@
 
 <section class="card">
   <h2>Свежест на данните <a class="more" href="/sources">източници →</a></h2>
-  <p class="muted">Търговски регистър: до {{ meta.tr_last_file or '—' }} · TED поръчки: {{ meta.ted_last or '—' }} ·
-    OpenSanctions: {{ meta.opensanctions_last or '—' }} · ICIJ: {{ meta.icij_last or '—' }}</p>
+  <p class="muted">Търговски регистър до {{ meta.tr_last_file or '—' }} · поръчки от TED до {{ meta.ted_last or '—' }} ·
+    OpenSanctions до {{ meta.opensanctions_last or '—' }} · ICIJ до {{ meta.icij_last or '—' }}</p>
 </section>
 {% endblock %}

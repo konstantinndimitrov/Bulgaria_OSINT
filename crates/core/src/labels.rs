@@ -39,7 +39,7 @@ pub fn link_cert(role: &str, conf: Option<f64>, note: &str) -> (&'static str, &'
     }
     let c = conf.unwrap_or(0.0);
     let basis = note.split_once(": ").map_or(note, |x| x.1).trim();
-    let basis = if basis.is_empty() { "само име: няма друг признак за сравнение".to_string() } else { basis.to_string() };
+    let basis = if basis.is_empty() { "само име, няма друг признак за сравнение".to_string() } else { basis.to_string() };
     if c >= 100.0 {
         ("confirmed", "точно (потвърдено)", format!("потвърдено от журналист или документ. {basis}"))
     } else if c >= STRONG {
@@ -76,7 +76,7 @@ mod cert_tests {
         let (k, l, b) = link_cert("≈ възможно същото лице", Some(60.0), "възможно: ✓ същото име; ✓ същия град");
         assert_eq!((k, l), ("mid", "≈ средна"));
         assert_eq!(b, "✓ същото име; ✓ същия град");
-        assert_eq!(link_cert("≈ възможно същото лице", Some(30.0), "").2, "само име: няма друг признак за сравнение");
+        assert_eq!(link_cert("≈ възможно същото лице", Some(30.0), "").2, "само име, няма друг признак за сравнение");
         assert_eq!(link_cert("≈ възможно същото лице", Some(90.0), "x").0, "high");
         assert_eq!(link_cert("≈ възможно същото лице", Some(100.0), "").0, "confirmed");
     }

@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::analysis::add;
 use crate::labels::{MATCH_ROLE, STRONG};
 use crate::leads::{PARENT_ROLE, SIBLING_ROLE};
-use crate::util::{commas, f, link, money, py, s};
+use crate::util::{f, link, money, py, s};
 use crate::rows;
 
 const COVER_MIN_BIDS: i64 = 4;
@@ -88,7 +88,7 @@ impl<'a> Relations<'a> {
         let mut reasons = vec![];
         if let (Some(ra), Some(rb)) = (self.ring.get(a), self.ring.get(b)) {
             if *ra != 0 && ra == rb {
-                reasons.push(link(&format!("ring:{ra}"), &format!("един обръч #{ra}")));
+                reasons.push(link(&format!("ring:{ra}"), &format!("в един обръч #{ra}")));
             }
         }
         let empty = HashSet::new();
@@ -98,16 +98,16 @@ impl<'a> Relations<'a> {
             let mut names = shared.iter().map(|p| self.link(p)).collect::<Result<Vec<_>>>()?;
             names.sort();
             names.truncate(3);
-            reasons.push(format!("общо лице: {}", names.join(", ")));
+            reasons.push(format!("свързани са чрез общо лице {}", names.join(" и ")));
         } else if pa.iter().any(|x| pb.iter().any(|y| self.family.contains(&if x <= y { (x.clone(), y.clone()) } else { (y.clone(), x.clone()) }))) {
-            reasons.push("собственици/управители са възможни роднини".into());
+            reasons.push("собствениците или управителите им са възможни роднини".into());
         }
         if let (Some(x), Some(y)) = (self.addr.get(a), self.addr.get(b)) {
             if !x.is_empty() && x == y {
-                reasons.push("общ адрес на управление".into());
+                reasons.push("имат общ адрес на управление".into());
             }
         }
-        Ok(reasons.join("; "))
+        Ok(reasons.join(", "))
     }
 }
 
@@ -127,12 +127,12 @@ pub fn run(conn: &Connection) -> Result<()> {
         let why = rel.why(a, b)?;
         if !why.is_empty() {
             for (x, y) in [(a, b), (b, a)] {
-                add(conn, x, "collusion", &format!("участва срещу {} в {n} процедури, а са свързани ({why})", rel.link(y)?), 4)?;
+                add(conn, x, "collusion", &format!("участва срещу {} в {n} процедури, {why}", rel.link(y)?), 4)?;
             }
         } else if n >= 3 && f(&p, "wa") != 0.0 && f(&p, "wb") != 0.0 {
             for (x, y) in [(a, b), (b, a)] {
                 let won = if x == a { py(p.get("wa")) } else { py(p.get("wb")) };
-                add(conn, x, "bid_rotation", &format!("редува победите с {}: {n} общи процедури, {won} спечелени", rel.link(y)?), 2)?;
+                add(conn, x, "bid_rotation", &format!("редува победите с {} в {n} общи процедури, от които печели {won}", rel.link(y)?), 2)?;
             }
         }
     }
@@ -147,8 +147,8 @@ pub fn run(conn: &Connection) -> Result<()> {
         )?;
         if let Some(t) = top.first().filter(|t| f(t, "k") / f(&r, "n") >= COVER_SHARE) {
             let k = py(t.get("k"));
-            add(conn, bidder, "cover_bidder", &format!("{} участия без победа; в {k} печели {}", py(r.get("n")), rel.link(s(t, "bidder_id"))?), 2)?;
-            add(conn, s(t, "bidder_id"), "cover_bidder", &format!("постоянен губещ съперник: {} ({k} процедури)", rel.link(bidder)?), 2)?;
+            add(conn, bidder, "cover_bidder", &format!("{} участия без победа, в {k} от тях печели {}", py(r.get("n")), rel.link(s(t, "bidder_id"))?), 2)?;
+            add(conn, s(t, "bidder_id"), "cover_bidder", &format!("постоянен губещ съперник е {} ({k} процедури)", rel.link(bidder)?), 2)?;
         }
     }
     // 3) концентрация при възложител и повтарящи се двойки с една оферта – спрямо сектора и възложителя
@@ -173,12 +173,12 @@ pub fn run(conn: &Connection) -> Result<()> {
             s(&r, "cid"),
             "donation_then_contract",
             &format!(
-                "{} дарява на {} ({}); след това {} поръчки за {} € (кой контролира възложителя не се проверява автоматично)",
+                "{} дарява на {} ({}), след това {} поръчки за {} €, кой контролира възложителя не се проверява автоматично",
                 py(r.get("donor_name")),
                 py(r.get("party")),
                 py(r.get("date")),
                 py(r.get("n")),
-                commas(f(&r, "v"))
+                money(f(&r, "v"))
             ),
             2,
         )?;
@@ -207,11 +207,11 @@ pub fn run(conn: &Connection) -> Result<()> {
             s(&r, "cid"),
             "official_owner_at_contract",
             &format!(
-                "{} ({} от {}) е {} при {} поръчки за {} € ({} – {})",
+                "{} ({} от {}) е {} при {} поръчки за {} € между {} и {}",
                 link(s(&r, "pid"), s(&r, "name")),
                 s(&r, "role"),
                 s(&r, "since"),
-                s(&r, "post").replace(',', " –"),
+                s(&r, "post").replace(", ", " в ").replace(',', " "),
                 py(r.get("n")),
                 money(f(&r, "v")),
                 s(&r, "d0"),
@@ -245,6 +245,6 @@ mod tests {
         run(&c).unwrap();
         let got: Vec<String> = c.prepare("SELECT detail FROM flags WHERE code='official_owner_at_contract'").unwrap()
             .query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
-        assert_eq!(got, ["[[p:1|Иван Петров]] (управител от 2020-01-01) е кмет – Община Х при 1 поръчки за 1 000 € (2022-05-01 – 2022-05-01)"]);
+        assert_eq!(got, ["[[p:1|Иван Петров]] (управител от 2020-01-01) е кмет в Община Х при 1 поръчки за 1 000 € между 2022-05-01 и 2022-05-01"]);
     }
 }

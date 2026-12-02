@@ -3,7 +3,7 @@
 {%- endmacro %}
 
 {% macro risk(score) -%}
-{% if score %}<span class="risk r{{ 3 if score >= 8 else (2 if score >= 4 else 1) }}" title="Сбор от теглата на червените флагове">⚑ {{ score }}</span>{% endif %}
+{% if score %}<span class="risk r{{ 3 if score >= 8 else (2 if score >= 4 else 1) }}" title="Сборът от теглата на червените флагове">⚑ {{ score }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro ent(id, name, k=None, score=0) -%}
@@ -15,11 +15,11 @@
 {%- endmacro %}
 
 {% macro conf(c) -%}
-{% if c is not none %}<span class="conf c{{ 3 if c >= 90 else (2 if c >= 40 else 1) }}" title="Извод за самоличността (без документ никога не е 100%)">{{ '✓ ' if c >= 100 }}{{ LEVEL(c) }}</span>{% endif %}
+{% if c is not none %}<span class="conf c{{ 3 if c >= 90 else (2 if c >= 40 else 1) }}" title="Колко сигурно е, че е същото лице. Без документ сигурността никога не е 100%">{{ '✓ ' if c >= 100 }}{{ LEVEL(c) }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro cert(role, c, note) -%}
-{% set k = CERT(role, c, note) %}<span class="conf {{ {'exact': 'c0', 'confirmed': 'c3', 'high': 'c3', 'mid': 'c2', 'low': 'c1'}[k.kind] }}" title="{{ 'Основание: ' ~ k.basis }}">{{ k.label }}</span>
+{% set k = CERT(role, c, note) %}<span class="conf {{ {'exact': 'c0', 'confirmed': 'c3', 'high': 'c3', 'mid': 'c2', 'low': 'c1'}[k.kind] }}" title="{{ k.basis }}">{{ k.label }}</span>
 {%- endmacro %}
 
 {% macro decide(ext, tr, status) -%}
@@ -27,9 +27,9 @@
   <input type="hidden" name="ext_id" value="{{ ext }}"><input type="hidden" name="tr_id" value="{{ tr }}">
   {% if status %}<span class="muted small">{{ {'confirmed': 'потвърдено', 'rejected': 'отхвърлено'}.get(status, status) }}</span>
     <button class="link" name="status" value="reset" title="Отмени решението">↺</button>
-  {% else %}<select name="evidence" aria-label="Доказателство" title="С какво е потвърдено: без доказателство не може">
+  {% else %}<select name="evidence" aria-label="Доказателство" title="Потвърждаването изисква доказателство">
       <option value="">— доказателство —</option>{% for e in EVIDENCE %}<option>{{ e }}</option>{% endfor %}</select>
-    <input name="how" placeholder="напр. дело 429/2003, стр. 3" aria-label="Подробности за доказателството" size="16">
+    <input name="how" placeholder="например дело 429/2003, стр. 3" aria-label="Подробности за доказателството" size="16">
     <button class="ok" name="status" value="confirmed" title="Същото лице е">✓ Същото</button>
     <button class="no" name="status" value="rejected" title="Различни лица">✕ Различно</button>{% endif %}
 </form>
@@ -73,7 +73,7 @@
     <ul class="evidence">
       {% for ev in l.evidence %}<li class="{{ ev.kind }}">{{ ev.text }} {% if ev.url %}<a class="src" href="{{ ev.url }}" target="{{ '_blank' if ev.url.startswith('http') }}" rel="noopener">{{ ev.source }} ↗</a>{% else %}<span class="src">{{ ev.source }}</span>{% endif %}</li>{% endfor %}
       {% for mt in l.matches %}<li class="warning">≈ {{ mt.ext_name }} и <a href="/e/{{ mt.tr_id | urlencode }}">{{ mt.tr_name }}</a> може да са едно лице {{ conf(mt.confidence) }} <span class="src">{{ mt.source }}</span></li>{% endfor %}
-      {% for f in l.family %}<li class="warning">≈ {{ f.an }} – {{ f.bn }}: {{ f.role }}</li>{% endfor %}
+      {% for f in l.family %}<li class="warning">≈ {{ f.an }} и {{ f.bn }}, {{ f.role }}</li>{% endfor %}
     </ul>
   </details>
   <footer>{% if l.dismissed %}<p class="muted">Отхвърлена: „{{ l.dismissed.reason }}“ · {{ l.dismissed.user or "—" }} · {{ l.dismissed.at }}</p>
@@ -94,7 +94,7 @@
 
 {% macro contract(c) -%}
 {% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}
-{%- if c.notice and not c.url %}{% if c.id.startswith('isun:') %} <span class="muted mono small" title="Договор по европейски проект (ИСУН)">проект {{ c.notice }}</span>{% else %} <span class="muted mono small" title="ЦАИС не дава пряк линк по този номер: потърсете го в app.eop.bg">УНП {{ c.notice }}</span>{% endif %}{% endif %}
+{%- if c.notice and not c.url %}{% if c.id.startswith('isun:') %} <span class="muted mono small" title="Договор по европейски проект (ИСУН)">проект {{ c.notice }}</span>{% else %} <span class="muted mono small" title="ЦАИС няма пряка връзка по този номер. Потърсете го в app.eop.bg">УНП {{ c.notice }}</span>{% endif %}{% endif %}
 {%- endmacro %}
 
 {# флаг-процент (flag_rates): стълбчета обект / средно за сектора / за възложителя и защо е вдигнат #}
@@ -104,7 +104,7 @@
   <span>{{ BASELINE.sector }} <small class="muted">{{ r.sector }}</small></span><i style="width: {{ (r.sector_rate * 100) | round }}%"></i><span class="num">{{ (r.sector_rate * 100) | round | int }}%</span>
   {% if r.buyer_rate is not none %}<span>{{ BASELINE.buyer }} <small class="muted">{{ r.buyer | links }}</small></span><i style="width: {{ (r.buyer_rate * 100) | round }}%"></i><span class="num">{{ (r.buyer_rate * 100) | round | int }}%</span>{% endif %}
 </div>
-<p class="base-why"><b>{{ BASELINE.why }}:</b> {{ BASELINE.rule }}{% if r.buyer_rate is not none %}; {{ BASELINE.buyer_above if r.rate >= r.buyer_rate * 2 or r.rate >= r.buyer_rate + 0.3 else BASELINE.buyer_usual }}{% endif %}.</p>{% endif %}
+<p class="base-why">{{ BASELINE.rule }}{% if r.buyer_rate is not none %} {{ BASELINE.buyer_above if r.rate >= r.buyer_rate * 2 or r.rate >= r.buyer_rate + 0.3 else BASELINE.buyer_usual }}{% endif %}</p>{% endif %}
 {%- endmacro %}
 
 {% macro src(si, full=False) -%}

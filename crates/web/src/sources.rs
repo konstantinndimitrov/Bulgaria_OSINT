@@ -42,9 +42,9 @@ pub fn info(source: &str, eik: &str, meta: &Row) -> J {
     let url = if deep_ok { deep.replace("{eik}", eik).replace("{id}", id) } else { home.to_string() };
     let date = date_in(source).or_else(|| s(meta, key).to_string().into()).filter(|d| !d.is_empty());
     let tip = match (url.is_empty(), deep_ok) {
-        (true, _) => format!("{source}: без връзка към първичен източник (изведено от други записи)"),
-        (_, true) => format!("{source}: към записа в първичния източник"),
-        _ => format!("{source}: началната страница на източника, регистърът няма устойчива връзка към този запис"),
+        (true, _) => format!("{source}. Няма връзка към първичен източник, защото записът е изведен от други записи."),
+        (_, true) => format!("{source}. Връзката води към записа в първичния източник."),
+        _ => format!("{source}. Връзката води към началната страница, защото регистърът няма постоянна връзка към този запис."),
     };
     json!({"name": name, "url": url, "date": date, "tip": tip})
 }

@@ -92,7 +92,7 @@ pub fn blockers(conn: &Connection, cid: i64, status: &str, today: &str) -> Resul
         }
         let pending: Vec<&str> = rs.iter().filter(|r| s(r, "state") == "pending").map(|r| s(r, "party")).collect();
         if !pending.is_empty() {
-            out.push(format!("чака се отговор (срокът не е изтекъл): {}", pending.join(", ")));
+            out.push(format!("чака се отговор от {} (срокът не е изтекъл)", pending.join(", ")));
         }
     }
     Ok(out)
@@ -255,7 +255,7 @@ mod tests {
         assert!(!check_claim(&c, 1, 1, "confirmed", "ТР, вписване", "ана").unwrap());
         assert!(set_status(&c, 1, "ready").unwrap().is_empty());
         add_reply(&c, 1, "Кмета", "имейл", "2026-01-01", "").unwrap();
-        assert_eq!(blockers(&c, 1, "published", "2026-01-03").unwrap(), ["чака се отговор (срокът не е изтекъл): Кмета"]);
+        assert_eq!(blockers(&c, 1, "published", "2026-01-03").unwrap(), ["чака се отговор от Кмета (срокът не е изтекъл)"]);
         assert!(blockers(&c, 1, "published", "2026-01-09").unwrap().is_empty()); // срокът изтече
         // ≈ твърдение: решението е за самоличността
         c.execute_batch("INSERT INTO links(src, dst, role, since, source, confidence) VALUES('x', 'y', '≈ възможно същото лице', '', 'ЦИК', 60)").unwrap();

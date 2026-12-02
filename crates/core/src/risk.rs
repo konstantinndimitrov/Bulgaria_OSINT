@@ -16,7 +16,7 @@ use crate::analysis::add;
 use crate::labels::{MATCH_ROLE, OWNER_ROLES, STRONG};
 use crate::names::{core_name, norm};
 use crate::schemes::{municipality_of, term, MUNICIPAL_POSTS};
-use crate::util::{commas, f, py, s, take};
+use crate::util::{f, py, s, take};
 use crate::{rows, Row};
 
 const HIGH: f64 = 6.0;
@@ -181,7 +181,7 @@ fn points(conn: &Connection, c: &Row, single: &HashMap<String, f64>, flags: &BTr
         why.push("покупка през стокова борса (без обявление и с един изпълнител по закон)".to_string());
     } else if proc.contains("без предварително обявление") || proc.contains("пряко") || !ks("direct_award").is_empty() {
         b += 3;
-        why.push("без обявление / пряко възлагане".into());
+        why.push("без обявление или с пряко възлагане".into());
     }
     let offers = if kf("offers") != 0.0 { kf("offers") } else { f(c, "bids") };
     let disq = kf("disqualified");
@@ -212,7 +212,7 @@ fn points(conn: &Connection, c: &Row, single: &HashMap<String, f64>, flags: &BTr
         if let (Some(a0), Some(a1)) = (a0, a1) {
             if a0 != 0.0 && a1 != 0.0 && a1 > 1.1 * a0 {
                 b += 2;
-                why.push(format!("анекси: +{}", pct(a1 / a0 - 1.0)));
+                why.push(format!("анекси с увеличение на стойността с {}", pct(a1 / a0 - 1.0)));
             }
         }
         let n: Option<Option<f64>> = conn
@@ -227,7 +227,7 @@ fn points(conn: &Connection, c: &Row, single: &HashMap<String, f64>, flags: &BTr
     }
     for fl in flags {
         b += COMPANY_POINTS.iter().find(|x| x.0 == fl).map_or(0, |x| x.1);
-        why.push(format!("фирмата: {fl}"));
+        why.push(format!("фирмата има флаг {}", crate::labels::flag_name(fl)));
     }
     Ok((b, why))
 }
@@ -295,7 +295,7 @@ pub fn run(conn: &Connection) -> Result<()> {
                     let Some((mut l, mut why)) = link_level(pos, inst, s(&c, "buyer_id"), s(&c, "buyer_name"), &mun_eik, &owners) else { continue };
                     if *relative {
                         l = round2(l * 0.7);
-                        why += "; дялът е на свързано лице";
+                        why += ", дялът е на свързано лице";
                     }
                     let (b, reasons) = points(conn, &c, &single, company_flags.get(cid).unwrap_or(&none))?;
                     if b == 0 {
@@ -308,7 +308,7 @@ pub fn run(conn: &Connection) -> Result<()> {
                     let all: Vec<String> = std::iter::once(why).chain(reasons).collect();
                     conn.execute(
                         "INSERT OR REPLACE INTO pep_risk VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        params![s(&c, "id"), cid, o, format!("{} ({pos}, {inst})", off.name), l, b, round2(v), r, all.join("; ")],
+                        params![s(&c, "id"), cid, o, format!("{} ({pos} в {inst})", off.name), l, b, round2(v), r, all.join(", ")],
                     )?;
                     break; // една длъжност е достатъчна за договора
                 }
@@ -329,11 +329,11 @@ pub fn run(conn: &Connection) -> Result<()> {
             s(&r, "company"),
             "pep_risk",
             &format!(
-                "{level} (R={}): {}; {} поръчки за {} € от {}; {}",
+                "{level} (R={}), {}, {} поръчки за {} € от {}, {}",
                 py(r.get("r")),
                 py(r.get("official")),
                 py(r.get("n")),
-                commas(f(&r, "v")),
+                crate::util::money(f(&r, "v")),
                 take(s(&r, "b"), 120),
                 take(s(&r, "reasons"), 300)
             ),

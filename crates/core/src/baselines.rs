@@ -21,10 +21,10 @@ pub fn clearly_above(rate: f64, base: f64) -> bool {
     rate >= (2.0 * base).min(base + 0.3)
 }
 
-/// „CPV 45 – строителство“; празен раздел: всички поръчки.
+/// „строителство (CPV 45)“; празен раздел: всички поръчки.
 pub fn cpv_label(d: &str) -> String {
     match LABELS["CPV_DIVISIONS"].get(d).and_then(|v| v.as_str()) {
-        Some(n) => format!("CPV {d} – {n}"),
+        Some(n) => format!("{} (CPV {d})", n.replace(", ", " / ")),
         None if d.is_empty() => "всички поръчки".into(),
         None => format!("CPV {d}"),
     }
@@ -107,7 +107,7 @@ pub fn single_bid(conn: &Connection) -> Result<()> {
         }
         let label = sector(conn, id, None, n)?;
         let detail = format!(
-            "{k} от {n} поръчки с една оферта ({}; {} €) при средно {} за {label} и {} при възложителите ѝ",
+            "{k} от {n} поръчки с една оферта ({}) на стойност {} € при средно {} за {label} и {} при възложителите ѝ",
             pct(rate),
             money(f(&r, "v")),
             pct(sec),
@@ -154,7 +154,7 @@ pub fn buyer_pairs(conn: &Connection) -> Result<()> {
                     conn,
                     winner,
                     "concentration",
-                    &format!("{} от поръчките на {blink} ({} € от {} €) при средно {} за най-големия изпълнител ({label})", pct(share), money(v), money(v_all), pct(sec)),
+                    &format!("{} от поръчките на {blink} ({} € от {} €) при средно {} за най-големия изпълнител при {label}", pct(share), money(v), money(v_all), pct(sec)),
                     2,
                 )?;
                 rate_row(conn, winner, "concentration", share, n_all as f64, &label, sec, "", None)?;
@@ -197,12 +197,12 @@ pub fn overrun(conn: &Connection) -> Result<()> {
             continue;
         }
         let detail = format!(
-            "{k} от {n} договора с анекси са над първоначалната стойност с повече от 20% (общо +{} €; най-много +{:.0}%); {} при средно {} за всички договори с анекси и {} при възложителите ѝ",
-            money(f(&r, "extra")),
-            100.0 * (f(&r, "top") - 1.0),
+            "{k} от {n} договора с анекси ({}) са над първоначалната стойност с повече от 20% при средно {} за всички договори с анекси и {} при възложителите ѝ, общо с {} € над първоначалната стойност, най-много с {:.0}%",
             pct(rate),
             pct(base),
-            pct(buy)
+            pct(buy),
+            money(f(&r, "extra")),
+            100.0 * (f(&r, "top") - 1.0)
         );
         add(conn, id, "contract_overrun", &detail, 2 + (n >= MIN_N && clearly_above(rate, buy)) as i64)?;
         rate_row(conn, id, "contract_overrun", rate, n, "договорите с анекси", base, "нейните възложители", Some(buy))?;
@@ -219,7 +219,7 @@ mod tests {
         assert!(clearly_above(0.72, 0.31)); // 72% срещу 31%: над 61%
         assert!(!clearly_above(0.5, 0.31));
         assert!(clearly_above(0.95, 0.6) && !clearly_above(0.85, 0.6)); // висока база: +30 пункта
-        assert_eq!(cpv_label("45"), "CPV 45 – строителство");
+        assert_eq!(cpv_label("45"), "строителство (CPV 45)");
         assert_eq!(cpv_label(""), "всички поръчки");
     }
 
@@ -240,8 +240,8 @@ mod tests {
             .query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
         // c:1: 4 от 4 в лекарствата (база 80%) – не; c:2: 3 от 4 в строителството (база 16%) – да
         assert_eq!(flagged.len(), 1, "{flagged:?}");
-        assert!(flagged[0].starts_with("c:2 3 от 4 поръчки с една оферта (75%; 300 €) при средно 16% за CPV 45 – строителство"), "{flagged:?}");
+        assert!(flagged[0].starts_with("c:2 3 от 4 поръчки с една оферта (75%) на стойност 300 € при средно 16% за строителство (CPV 45)"), "{flagged:?}");
         let (rate, sector): (f64, String) = c.query_row("SELECT rate, sector FROM flag_rates WHERE entity_id='c:2'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-        assert_eq!((rate, sector.as_str()), (0.75, "CPV 45 – строителство"));
+        assert_eq!((rate, sector.as_str()), (0.75, "строителство (CPV 45)"));
     }
 }

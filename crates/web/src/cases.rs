@@ -195,7 +195,7 @@ pub async fn entity_post(S(st): S<State>, Path(rest): Path<String>) -> Out {
     let data = match tokio::task::spawn_blocking(move || bgosint_ingest::tr_portal::fetch(&u)).await? {
         Ok(d) => d,
         // мрежова грешка или непознат ЕИК: показваме я, не я крием
-        Err(e) => return Ok(detail(StatusCode::BAD_GATEWAY, format!("Порталът на Агенцията по вписванията не отговори: {e}"))),
+        Err(e) => return Ok(detail(StatusCode::BAD_GATEWAY, format!("Порталът на Агенцията по вписванията не отговори. {e}"))),
     };
     let Some(data) = data else { return Ok(to(&format!("/e/{eid}?refreshed=none"))) };
     let u = uic.to_string();
@@ -353,7 +353,7 @@ async fn case_status(S(st): S<State>, Path(cid): Path<String>, Form(form): Form<
     let status = param!(Fields::from(form).req("status", 0, usize::MAX));
     on_case(&st, &cid, "/cases/{cid}#work", move |c, cid| {
         let problems = casework::set_status(c, cid, &status)?;
-        Ok((!problems.is_empty()).then(|| detail(StatusCode::CONFLICT, format!("Още не може: {}", problems.join("; ")))))
+        Ok((!problems.is_empty()).then(|| detail(StatusCode::CONFLICT, format!("Статусът още не може да се смени. Остава {}.", problems.join(", ")))))
     })
     .await
 }

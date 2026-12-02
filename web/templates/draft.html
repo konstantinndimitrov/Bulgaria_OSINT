@@ -16,9 +16,8 @@
 </section>
 {% else %}<p class="note ok">Всички твърдения са проверени и всички засегнати са потърсени за отговор.</p>{% endif %}
 
-<p class="muted small">Текстът е сглобен само от документални факти (ТР, поръчки, еврофондове, КПК, дарения) и от твърдения,
-  потвърдени в казуса. Числата в квадратни скоби сочат източника. Съвпаденията по име, роднинските връзки и автоматичните
-  сигнали не са в текста: те са долу, в „Непроверено“.</p>
+<p class="muted small">Текстът е съставен само от документални факти (ТР, поръчки, еврофондове, КПК, дарения) и от твърдения, потвърдени в казуса. Числата в квадратни скоби сочат източника.
+  Съвпаденията по име, роднинските връзки и автоматичните сигнали не са в текста. Те са долу, в „Непроверено“.</p>
 
 <article class="card draft">
   {% for key, title in sections.items() %}
@@ -30,18 +29,18 @@
     {% endif %}
   {% endfor %}
   {% if d.checked %}<h2>Проверено от редакцията</h2>
-  <ul>{% for c in d.checked %}<li>{{ c.text }} <span class="muted small">(как: {{ c.how }}{% if c.when %}, {{ c.when[:10] }}{% endif %})</span>{% if c.ref %}<sup><a href="#n{{ c.ref }}">[{{ c.ref }}]</a></sup>{% endif %}</li>{% endfor %}</ul>{% endif %}
+  <ul>{% for c in d.checked %}<li>{{ c.text }} <span class="muted small">({{ c.how }}{% if c.when %}, {{ c.when[:10] }}{% endif %})</span>{% if c.ref %}<sup><a href="#n{{ c.ref }}">[{{ c.ref }}]</a></sup>{% endif %}</li>{% endfor %}</ul>{% endif %}
   {% if d.answers %}<h2>Позиция на засегнатите</h2>
   <ul>{% for a in d.answers %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
-  {% if not d.body and not d.checked %}<p class="muted">Няма документални факти: добавете фирми и лица в казуса.</p>{% endif %}
+  {% if not d.body and not d.checked %}<p class="muted">Няма документални факти. Добавете фирми и лица в казуса.</p>{% endif %}
 </article>
 
 {% if d.unverified or d.questions %}
 <section class="card">
-  <h2>⚠ Непроверено: не за публикуване</h2>
+  <h2>⚠ Непроверено, не за публикуване</h2>
   <ul class="plain">
     {% for u in d.unverified %}<li class="warning">{{ u }}</li>{% endfor %}
-    {% for q in d.questions %}<li class="warning">Въпрос за проверка и право на отговор: {{ q }}</li>{% endfor %}
+    {% for q in d.questions %}<li class="warning">Въпрос за проверка и право на отговор. {{ q }}</li>{% endfor %}
   </ul>
 </section>
 {% endif %}

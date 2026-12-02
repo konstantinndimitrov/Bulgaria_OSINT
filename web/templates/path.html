@@ -4,9 +4,9 @@
 <h1>Как са свързани?</h1>
 <form class="card path-form" action="/path">
   <div class="row">
-    <input name="a" value="{{ a }}" list="hits" placeholder="Обект A: име или ЕИК" required aria-label="Обект A">
+    <input name="a" value="{{ a }}" list="hits" placeholder="Обект A, име или ЕИК" required aria-label="Обект A">
     <span class="arrow">⇢</span>
-    <input name="b" value="{{ b }}" list="hits" placeholder="Обект B: име или ЕИК" required aria-label="Обект B">
+    <input name="b" value="{{ b }}" list="hits" placeholder="Обект B, име или ЕИК" required aria-label="Обект B">
   </div>
   <div class="row">
     <label class="ctl">Към дата <input type="date" name="date" value="{{ date }}"></label>
@@ -15,7 +15,7 @@
     <button>Намери път</button>
   </div>
   <datalist id="hits"></datalist>
-  <p class="muted small">Най-кратък път до 6 стъпки през избраните видове връзки. Празна дата = цялата история.</p>
+  <p class="muted small">Търси се най-краткият път до 6 стъпки през избраните видове връзки. Ако датата е празна, се гледа цялата история.</p>
 </form>
 
 {% if steps %}
@@ -31,7 +31,7 @@
   <div class="panel"><div id="graph" class="short"></div>{{ m.legend() }}</div>
 </div>
 <script type="application/json" id="graph-data">{{ elements | tojson }}</script>
-{% if via_match %}<p class="note">Пътят минава през съвпадение по име (≈). Най-слабо звено: {{ m.cert('≈', weakest, '') }} – сигурността на целия път не е по-голяма. Проверете дали става дума за едно и също лице.</p>{% else %}<p class="muted small">Всички звена са по регистров номер или документ: {{ m.cert('', none, '') }}</p>{% endif %}
+{% if via_match %}<p class="note">Пътят минава през съвпадение по име (≈). Най-слабото звено е {{ m.cert('≈', weakest, '') }}, а сигурността на целия път не е по-голяма от него. Проверете дали става дума за едно и също лице.</p>{% else %}<p class="muted small">Всички звена са по регистров номер или документ. {{ m.cert('', none, '') }}</p>{% endif %}
 {% elif searched %}
 <p class="note">Не е намерен път до 6 стъпки между двата обекта{% if date %} към {{ date }}{% endif %}. Опитайте с повече видове връзки или без дата.</p>
 {% endif %}

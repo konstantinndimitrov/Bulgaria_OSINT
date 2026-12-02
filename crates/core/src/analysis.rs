@@ -11,7 +11,7 @@ use rusqlite::{params, params_from_iter, Connection};
 use crate::labels::{flag_name, level_name, CONTRACT_ROLE, MATCH_ROLE, OFFSHORE_COUNTRIES, OWNER_ROLES, STRONG};
 use crate::leads::{PARENT_ROLE, SIBLING_ROLE};
 use crate::names::{core_name, norm};
-use crate::util::{commas, f, py, s, take};
+use crate::util::{f, py, s, take};
 use crate::{baselines, matching, procurement, risk, rows, schemes};
 
 const MASS_ADDRESS: i64 = 25; // фирми на един адрес
@@ -87,9 +87,9 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         [],
     )? {
         if s(&r, "tag") == "ПЕП" {
-            add(conn, s(&r, "cid"), "pep", &format!("{} ({}), съвпадение по име, {}", py(r.get("name")), py(r.get("detail")), level_name(conf(&r))), conf_weight(4, conf(&r)))?;
+            add(conn, s(&r, "cid"), "pep", &format!("{} ({}), съвпадение по име ({})", py(r.get("name")), py(r.get("detail")), level_name(conf(&r))), conf_weight(4, conf(&r)))?;
         } else {
-            add(conn, s(&r, "cid"), "terror", &format!("{}, съвпадение по име, {}", py(r.get("name")), level_name(conf(&r))), conf_weight(6, conf(&r)))?;
+            add(conn, s(&r, "cid"), "terror", &format!("{}, съвпадение по име ({})", py(r.get("name")), level_name(conf(&r))), conf_weight(6, conf(&r)))?;
         }
     }
     for r in rows(
@@ -105,7 +105,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
             conn,
             s(&r, "dst"),
             if pep { "pep" } else { "terror" },
-            &format!("{}, съвпадение по име, {}", py(r.get("detail")), level_name(conf(&r))),
+            &format!("{}, съвпадение по име ({})", py(r.get("detail")), level_name(conf(&r))),
             conf_weight(if pep { 4 } else { 6 }, conf(&r)),
         )?;
     }
@@ -117,7 +117,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         ),
         [],
     )? {
-        add(conn, s(&r, "dst"), "offshore_leaks", &format!("{}, съвпадение по име, {}", py(r.get("name")), level_name(conf(&r))), conf_weight(3, conf(&r)))?;
+        add(conn, s(&r, "dst"), "offshore_leaks", &format!("{}, съвпадение по име ({})", py(r.get("name")), level_name(conf(&r))), conf_weight(3, conf(&r)))?;
     }
     // санкции: самото лице/фирма в ТР и фирмите, в които съвпадащото лице има действаща роля
     for r in rows(
@@ -129,7 +129,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         ),
         [],
     )? {
-        let detail = format!("{}: {}; съвпадение по име, {}", py(r.get("name")), take(s(&r, "detail"), 160), level_name(conf(&r)));
+        let detail = format!("{} ({}), съвпадение по име ({})", py(r.get("name")), take(s(&r, "detail"), 160), level_name(conf(&r)));
         add(conn, s(&r, "tid"), "sanctioned", &detail, conf_weight(6, conf(&r)))?;
         for l in rows(conn, "SELECT dst FROM links WHERE src=? AND until IS NULL AND dst LIKE 'c:%' AND role NOT LIKE '≈%'", [s(&r, "tid")])? {
             add(conn, s(&l, "dst"), "sanctioned", &detail, conf_weight(5, conf(&r)))?;
@@ -153,7 +153,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
     )? {
         let (holder, official) = (py(r.get("holder")), py(r.get("official")));
         let who = if holder == official { holder } else { format!("{holder} (свързано лице на {official})") };
-        add(conn, s(&r, "cid"), "declared", &format!("{who}: {}; {}", s(&r, "role"), take(s(&r, "pos"), 120)), 3)?;
+        add(conn, s(&r, "cid"), "declared", &format!("{who}, {}, {}", s(&r, "role"), take(s(&r, "pos"), 120)), 3)?;
         add(conn, s(&r, "cid"), "pep", &format!("{official} декларира участие (КПК), потвърдено"), 4)?;
     }
     let owner_roles = owner_roles();
@@ -174,7 +174,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
             conn,
             s(&r, "cid"),
             "family_transfer",
-            &format!("{} излиза ({}), {} влиза ({}); възможни роднини по имената", py(r.get("an")), py(r.get("until")), py(r.get("bn")), py(r.get("since"))),
+            &format!("{} излиза ({}), {} влиза ({}), възможни роднини по имената", py(r.get("an")), py(r.get("until")), py(r.get("bn")), py(r.get("since"))),
             2,
         )?;
     }
@@ -193,7 +193,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         ),
         [],
     )? {
-        add(conn, s(&r, "cid"), "pep_family", &format!("{} е възможен роднина на {} (ПЕП); двойно съвпадение по имена", py(r.get("rn")), py(r.get("pn"))), 2)?;
+        add(conn, s(&r, "cid"), "pep_family", &format!("{} е възможен роднина на {} (ПЕП), двойно съвпадение по имена", py(r.get("rn")), py(r.get("pn"))), 2)?;
     }
     // офшорен контрол или собственик от офшорна юрисдикция
     for r in rows(conn, "SELECT entity_id FROM tags WHERE tag='офшорен контрол'", [])? {
@@ -248,7 +248,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
          WHERE e.registered IS NOT NULL AND c.date BETWEEN e.registered AND date(e.registered, '+180 days') GROUP BY c.winner_id",
         [],
     )? {
-        add(conn, s(&r, "winner_id"), "new_winner", &format!("вписана {}, поръчка {}", py(r.get("registered")), py(r.get("d"))), 3)?;
+        add(conn, s(&r, "winner_id"), "new_winner", &format!("вписана на {}, поръчка на {}", py(r.get("registered")), py(r.get("d"))), 3)?;
     }
     for r in rows(
         conn,
@@ -259,7 +259,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         ),
         [],
     )? {
-        add(conn, s(&r, "winner_id"), "owner_before_win", &format!("нов собственик {}, поръчка {}", py(r.get("since")), py(r.get("date"))), 3)?;
+        add(conn, s(&r, "winner_id"), "owner_before_win", &format!("нов собственик от {}, поръчка на {}", py(r.get("since")), py(r.get("date"))), 3)?;
     }
     for r in rows(conn, "SELECT entity_id, tag FROM tags WHERE tag IN ('ликвидация', 'заличен търговец')", [])? {
         add(conn, s(&r, "entity_id"), "liquidation", s(&r, "tag"), 1)?;
@@ -271,7 +271,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
          WHERE e.registered IS NOT NULL AND p.start BETWEEN e.registered AND date(e.registered, '+180 days') GROUP BY p.beneficiary_id",
         [],
     )? {
-        add(conn, s(&r, "beneficiary_id"), "eu_new", &format!("вписана {}, проект от {}", py(r.get("registered")), py(r.get("s"))), 3)?;
+        add(conn, s(&r, "beneficiary_id"), "eu_new", &format!("вписана на {}, проект от {}", py(r.get("registered")), py(r.get("s"))), 3)?;
     }
     // въртяща се врата: депутат (≈ лице от ТР) поема собственост/управление по време на мандата или до 2 г. след него
     for r in rows(
@@ -291,7 +291,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
             conn,
             s(&r, "cid"),
             "revolving_door",
-            &format!("{} става {} на {}, {when}; {}", py(r.get("name")), s(&r, "role"), s(&r, "since"), level_name(conf(&r))),
+            &format!("{} става {} на {}, {when}, съвпадение по име ({})", py(r.get("name")), s(&r, "role"), s(&r, "since"), level_name(conf(&r))),
             conf_weight(3, conf(&r)),
         )?;
     }
@@ -311,7 +311,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         [],
     )? {
         let (person, d) = (py(r.get("person")), py(r.get("d")));
-        add(conn, s(&r, "old"), "phoenix", &format!("в ликвидация от {d}; {person} поема друга фирма на {}", py(r.get("since"))), 3)?;
+        add(conn, s(&r, "old"), "phoenix", &format!("в ликвидация от {d}, {person} поема друга фирма на {}", py(r.get("since"))), 3)?;
         add(conn, s(&r, "new"), "phoenix", &format!("{person} идва от фирма в ликвидация (от {d})"), 3)?;
     }
     collapse_flags(conn)?;
@@ -324,7 +324,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         [],
     )? {
         let names: Vec<String> = s(&r, "codes").split(',').map(flag_name).collect();
-        add(conn, s(&r, "entity_id"), "media_political", &format!("медия в регистъра на СЕМ; {}", names.join(", ")), 2)?;
+        add(conn, s(&r, "entity_id"), "media_political", &format!("медия в регистъра на СЕМ, {}", names.join(", ")), 2)?;
     }
     collapse_flags(conn)
 }
@@ -367,14 +367,14 @@ fn local_politicians(conn: &Connection) -> Result<()> {
         let key = (norm(s(&r, "name")), norm(after_first_space(&mun)));
         let base = format!("{} ({})", py(r.get("name")), py(r.get("detail")));
         if let Some(end) = left.get(&key) {
-            add(conn, s(&r, "cid"), "local_politician", &format!("{base}, бивш (напуснал {end}), {}", level_name(c)), 1)?;
+            add(conn, s(&r, "cid"), "local_politician", &format!("{base}, бивш (напуснал {end}), съвпадение по име ({})", level_name(c)), 1)?;
             continue;
         }
         if !elected.contains(&key) {
-            add(conn, s(&r, "cid"), "local_politician", &format!("{base}, неизбран кандидат, {}", level_name(c)), 1)?;
+            add(conn, s(&r, "cid"), "local_politician", &format!("{base}, неизбран кандидат, съвпадение по име ({})", level_name(c)), 1)?;
             continue;
         }
-        let who = format!("{base}, избран (декларация пред КПК), {}", level_name(c));
+        let who = format!("{base}, избран (декларация пред КПК), съвпадение по име ({})", level_name(c));
         add(conn, s(&r, "cid"), "local_politician", &who, conf_weight(2, c))?;
         let own = [mun.clone(), format!("{} община", after_first_space(&mun))]; // „Столична община“
         for k in rows(
@@ -388,7 +388,7 @@ fn local_politicians(conn: &Connection) -> Result<()> {
                     conn,
                     s(&r, "cid"),
                     "local_contract",
-                    &format!("{} поръчки за {} € от {}; {who}", py(k.get("n")), commas(f(&k, "v")), py(k.get("buyer_name"))),
+                    &format!("{} поръчки за {} € от {}, {who}", py(k.get("n")), crate::util::money(f(&k, "v")), py(k.get("buyer_name"))),
                     conf_weight(4, c),
                 )?;
             }
@@ -426,7 +426,7 @@ fn mp_interest(conn: &Connection) -> Result<()> {
                 conn,
                 s(&r, "cid"),
                 "mp_interest",
-                &format!("{}: {}{more}; фирмата получава {} € {kind}; {}", py(r.get("name")), take(hits[0], 150), commas(v), level_name(f(&r, "c"))),
+                &format!("{} ({}{more}), фирмата получава {} € {kind}, съвпадение по име ({})", py(r.get("name")), take(hits[0], 150), crate::util::money(v), level_name(f(&r, "c"))),
                 conf_weight(4, f(&r, "c")),
             )?;
         }
@@ -459,15 +459,15 @@ fn donors_and_money(conn: &Connection, owner_roles: &str) -> Result<()> {
         e.1 += f(&r, "v");
     }
     for r in &donor_firms {
-        let detail = format!("{} → {} ({} €), съвпадение по име", py(r.get("donor_name")), py(r.get("party")), commas(f(r, "total")));
+        let detail = format!("{} дарява на {} ({} €), съвпадение по име", py(r.get("donor_name")), py(r.get("party")), crate::util::money(f(r, "total")));
         add(conn, s(r, "cid"), "donor", &detail, 2)?;
         if let Some((kind, v)) = money.get(s(r, "cid")) {
-            add(conn, s(r, "cid"), "donor_money", &format!("{detail}; {kind}: {} €", commas(*v)), 3)?;
+            add(conn, s(r, "cid"), "donor_money", &format!("{detail}, {kind} за {} €", crate::util::money(*v)), 3)?;
         }
     }
     for r in rows(conn, "SELECT DISTINCT entity_id FROM flags WHERE code='pep'", [])? {
         if let Some((kind, v)) = money.get(s(&r, "entity_id")) {
-            add(conn, s(&r, "entity_id"), "pep_money", &format!("{kind}: {} €", commas(*v)), 3)?;
+            add(conn, s(&r, "entity_id"), "pep_money", &format!("{kind} за {} €", crate::util::money(*v)), 3)?;
         }
     }
     Ok(())

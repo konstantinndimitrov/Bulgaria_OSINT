@@ -42,13 +42,13 @@
   {% endif %}
   {% if eu %}<div class="kpi"><b>{{ eu_total | money }} €</b><span>еврофондове · {{ eu | length }} проекта</span></div>{% endif %}
 </div>{% endif %}
-{% if namesake_n %}<p class="note">⚠ Има {{ namesake_n }} {{ 'друго лице' if namesake_n == 1 else 'други лица' }} със същото име – връзките по име може да са на различни хора:
+{% if namesake_n %}<p class="note">⚠ Има {{ namesake_n }} {{ 'друго лице' if namesake_n == 1 else 'други лица' }} със същото име, затова връзките по име може да са на различни хора.
   {% for n in namesakes %}<a href="/e/{{ n.id | urlencode }}">{{ n.name }}</a> <span class="muted small">({{ n.source }})</span>{{ ', ' if not loop.last }}{% endfor %}{% if namesake_n > namesakes | length %}, <a href="/search?q={{ e.name | urlencode }}&kind=person">всички →</a>{% endif %}</p>{% endif %}
 {% if refreshed == 'none' %}<p class="note">Този ЕИК не е вписан в Търговския регистър. Общини, болници, училища и други държавни организации са само в регистър БУЛСТАТ.</p>
 {% elif refreshed == 'new' %}<p class="note ok">Фирмата е заредена от Търговския регистър (актуално състояние към днес).</p>
-{% elif refreshed is not none %}<p class="note ok">Заредено актуалното състояние от ТР: {{ refreshed }} нови връзки.</p>{% endif %}
+{% elif refreshed is not none %}<p class="note ok">Актуалното състояние от ТР е заредено. Нови връзки: {{ refreshed }}.</p>{% endif %}
 {% if refreshed is none and e.kind == 'company' and e.id.startswith('c:') and not rows | selectattr('dst', 'equalto', e.id) | rejectattr('role', 'equalto', 'изпълнител по поръчка') | list %}
-<p class="note">Изтеглените дневни файлове нямат собственици и управители за тази фирма (данните на data.egov.bg са само за промени от 2021 г.). Натиснете <b>⟳ Актуално от ТР</b>, за да ги заредите.</p>{% endif %}
+<p class="note">В изтеглените дневни файлове няма собственици и управители на тази фирма, защото данните на data.egov.bg са само за промени от 2021 г. Натиснете <b>⟳ Актуално от ТР</b>, за да ги заредите.</p>{% endif %}
 
 {% if fin == 'none' %}<p class="note">В портала на Агенцията по вписванията няма публикуван годишен финансов отчет за тази фирма.</p>{% endif %}
 <dl class="facts">
@@ -66,7 +66,7 @@
     приходи {{ '%.0f' | format(f.revenue) ~ ' ' ~ f.unit if f.revenue is not none else 'не са разпознати' }}{% if f.revenue_eur %} (≈ {{ f.revenue_eur | money }} €){% endif %};
     разходи за персонал {{ '%.0f' | format(f.staff_costs) if f.staff_costs is not none else 'не са разпознати' }};
     служители {{ f.employees if f.employees is not none else 'не са посочени' }}
-    <details><summary class="muted small">извлечено автоматично {{ f.fetched }}: проверете в документа</summary>
+    <details><summary class="muted small">извлечено автоматично на {{ f.fetched }}, проверете в документа</summary>
       <ul class="small">{% for l in f.links %}<li><a href="{{ l.url }}" rel="noopener" target="_blank">{{ l.title }}</a></li>{% endfor %}
         {% for ev in (f.evidence or '').splitlines() %}<li class="mono">„{{ ev }}“</li>{% endfor %}
         {% if f.note %}<li class="muted">{{ f.note }}</li>{% endif %}</ul></details></dd>{% endfor %}
@@ -127,7 +127,7 @@
 
 {% if e.kind == 'company' %}
 <section id="life-tab" class="tab" data-src="/life/{{ e.id | urlencode }}">
-  <p class="muted">Всичко за фирмата на една времева линия: вписвания и заличавания, поръчки, еврофондове, дарения. Всеки ред е с източник.</p>
+  <p class="muted">Вписвания и заличавания, поръчки, еврофондове и дарения на фирмата на една времева линия. Всеки ред е с източник.</p>
   <div class="life-body"><p class="muted">зарежда…</p></div>
 </section>
 {% endif %}
@@ -154,11 +154,11 @@
     </div>
     <script type="application/json" id="kpk-data">{{ {'name': e.name, 'by': 'company' if official else 'holder', 'years': years, 'changes': kpk_changes if official else tr_changes} | tojson }}</script>
   </div>
-  {% if not official %}<p class="muted small">Състоянието в края на всяка година по вписванията в ТР (дневните файлове са от 2021 г.):
-    <span class="own-t">●</span> собственици, <span class="mgmt-t">●</span> управа. Плъзнете по годините.</p>{% endif %}{% endif %}
+  {% if not official %}<p class="muted small">Състоянието в края на всяка година според вписванията в ТР. Дневните файлове са от 2021 г. насам.
+    <span class="own-t">●</span> собственици и <span class="mgmt-t">●</span> управа. Плъзнете по годините.</p>{% endif %}{% endif %}
   {% if kpk_changes %}{% if not official %}<h2>Декларации пред КПК за дялове във фирмата</h2>{% endif %}
-  <p class="muted small">Сравнение на декларираните дялове и акции между поредни години, за които лицето е подало декларация.
-    „Сега в ТР“ е текущият собственик по Търговския регистър. Същата фамилия не доказва родство (≈ само по име).</p>
+  <p class="muted small">Декларираните дялове и акции се сравняват между поредните години, за които лицето е подало декларация.
+    „Сега в ТР“ е текущият собственик според Търговския регистър. Същата фамилия не доказва родство.</p>
   <table class="tbl">
     <thead><tr><th>Година</th><th>Промяна</th>{% if not e.id.startswith('kpk:') %}<th>Длъжностно лице</th>{% endif %}<th>Фирма</th><th>Притежател</th><th>Дял / стойност</th><th>Сега в ТР</th></tr></thead>
     <tbody>{% for c in kpk_changes %}<tr>
@@ -231,7 +231,7 @@
     <div class="viz-legend"></div>
   </figure>
   {% endif %}
-  <p class="muted">Всички процедури, в които фирмата е участник (TED), включително загубените. Важно за откриване на картели и фиктивни участници.</p>
+  <p class="muted">Всички процедури от TED, в които фирмата е участвала, включително загубените. Те помагат да се открият картели и фиктивни участници.</p>
   <table class="tbl"><thead><tr><th>Дата</th><th>Възложител</th><th>Предмет</th><th class="num">Участници</th><th>Резултат</th></tr></thead>
     {% for b in bids %}<tr class="{{ '' if b.won else 'ended' }}"><td class="mono">{{ b.date or '' }}</td><td>{{ b.buyer_name or '' }}</td>
       <td class="small">{% if b.url %}<a href="{{ b.url }}" target="_blank" rel="noopener">{{ (b.title or b.notice) }}</a>{% else %}{{ b.notice }}{% endif %}</td>
@@ -248,7 +248,7 @@
       <td class="small">{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}<div class="muted mono">{{ p.code }}</div></td>
       <td class="small muted">{{ p.programme }} · {{ p.fund }}</td><td class="num mono">{{ p.eligible | money }}</td><td class="num mono">{{ p.eu_budget | money }}</td></tr>{% endfor %}
   </table>
-  <p class="muted small">Източник: Kohesio, Европейска комисия.</p>
+  <p class="muted small">Данните са от Kohesio на Европейската комисия.</p>
 </section>
 {% endif %}
 
@@ -258,7 +258,7 @@
     {% for d in donated %}<tr><td class="mono">{{ d.date }}</td><td>{{ m.ent(d.donor_id, d.donor_name) }}</td><td>{{ m.ent(d.party_id, d.party) }}</td>
       <td class="num mono">{{ (d.amount + d.value) | money }}</td><td class="small muted">{{ d.election }}</td></tr>{% endfor %}
   </table>
-  {% if e.kind != 'party' %}<p class="muted small">Включени са и дарения от лица със съвпадащо име (≈). Проверете самоличността.</p>{% endif %}
+  {% if e.kind != 'party' %}<p class="muted small">Включени са и дарения от лица със същото име (≈). Проверете самоличността им.</p>{% endif %}
 </section>
 {% endif %}
 
@@ -267,7 +267,7 @@
   <table class="tbl"><thead><tr><th>Флаг</th><th>Подробности</th><th class="num">Тегло</th></tr></thead>
     {% for f in flags %}<tr><td><span class="chip f-{{ f.code }}">{{ FLAG_NAMES.get(f.code, f.code) }}</span> <a class="small" href="/methodology#{{ f.code }}">как се смята</a></td><td>{{ f.detail | links }}{{ m.baseline(rates | selectattr('code', 'equalto', f.code) | first) }}</td><td class="num">{{ f.weight }}</td></tr>{% endfor %}
   </table>
-  <p class="muted small">Флаговете са автоматичен сигнал за проверка, не доказателство за нарушение.</p>
+  <p class="muted small">Флагът не доказва нарушение. Вижте <a href="/methodology#flags">как се смята</a>.</p>
 </section>
 {% endif %}
 {% include "_extra.html" %}

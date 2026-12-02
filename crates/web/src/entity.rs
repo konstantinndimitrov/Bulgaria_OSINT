@@ -393,7 +393,7 @@ async fn tr_lookup(S(st): S<State>, Path(uic): Path<String>, p: Page) -> Out {
     let data = match tokio::task::spawn_blocking(move || bgosint_ingest::tr_portal::fetch(&u)).await? {
         Ok(d) => d,
         // мрежова грешка: показваме я, не я крием
-        Err(e) => return Ok(detail(StatusCode::BAD_GATEWAY, format!("Порталът на Агенцията по вписванията не отговори: {e}"))),
+        Err(e) => return Ok(detail(StatusCode::BAD_GATEWAY, format!("Порталът на Агенцията по вписванията не отговори. {e}"))),
     };
     let Some(data) = data else {
         return Ok(detail(
