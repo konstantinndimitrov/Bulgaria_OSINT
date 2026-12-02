@@ -13,7 +13,7 @@ use crate::{db, AppError, State, Viewer};
 /// Публичен режим: без вход само тези страници, и без флагове, рискови оценки и ≈ съвпадения –
 /// те са хипотези за проверка, не факти, и не се публикуват за конкретни хора.
 const PUBLIC_PATHS: &[&str] = &[
-    "/search", "/e/", "/life/", "/tr/", "/contracts", "/buyers", "/eufunds", "/sources", "/static/",
+    "/search", "/e/", "/life/", "/tr/", "/contracts", "/buyers", "/eufunds", "/sources", "/methodology", "/static/",
     "/api/search", "/api/graph/", "/api/entity/", "/api/flows/", "/api/heatmap/","/api/months", "/api/timeline/", "/api/history/",
     // анализите: само четене, ≈ под високата сигурност са скрити (entity.rs, journalist.rs)
     "/flags", "/rings", "/path", "/donations", "/peps", "/declarations", "/sanctions", "/media", "/map", "/offshore",

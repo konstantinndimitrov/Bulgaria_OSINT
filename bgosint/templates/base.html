@@ -7,7 +7,7 @@
   <meta name="description" content="{% block description %}Свързани лица, фирми, обществени поръчки, еврофондове и дарения в България по открити данни.{% endblock %}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="/static/style.css?v=27">
+  <link rel="stylesheet" href="/static/style.css?v=28">
 </head>
 <body>
 {% set path = request.url.path %}
@@ -34,6 +34,7 @@
     <a href="/map" class="{{ 'on' if path.startswith('/map') }}"><i>⌖</i>Карта</a>
     <a href="/offshore" class="{{ 'on' if path.startswith('/offshore') }}"><i>⚓</i>Офшорни връзки</a>
     <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
+    <a href="/methodology" class="{{ 'on' if path.startswith('/methodology') }}"><i>?</i>Методология</a>
     <a href="/login"><i>⎆</i>Вход за журналисти</a>
     {% else %}
     <span class="nav-h">Разследване</span>
@@ -60,10 +61,12 @@
     <a href="/offshore" class="{{ 'on' if path.startswith('/offshore') }}"><i>⚓</i>Офшорни връзки</a>
     <span class="nav-h">Система</span>
     <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
+    <a href="/methodology" class="{{ 'on' if path.startswith('/methodology') }}"><i>?</i>Методология</a>
+    <a href="/validate" class="{{ 'on' if path.startswith('/validate') }}"><i>✓</i>Проверка на флаговете</a>
     <a href="/audit" class="{{ 'on' if path.startswith('/audit') }}"><i>☰</i>Дневник</a>
     {% endif %}
   </nav>
-  <p class="side-foot">Данни от публични регистри. Всеки факт е с източник и дата. ≈ означава съвпадение по име, не доказана самоличност. Червените флагове са сигнали за проверка, не доказателства за нарушение.</p>
+  <p class="side-foot">Данни от публични регистри. Всеки факт е с източник и дата. ≈ означава съвпадение по име, не доказана самоличност. Червените флагове са сигнали за проверка, не доказателства за нарушение. <a href="/methodology#flags">Как се смятат</a>.</p>
 </aside>
 <main>{% block body %}{% endblock %}</main>
 {% block scripts %}{% endblock %}

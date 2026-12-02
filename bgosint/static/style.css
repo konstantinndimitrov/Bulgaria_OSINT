@@ -564,3 +564,15 @@ img, svg, canvas, video { max-width: 100%; }
 .src a:hover { color: var(--text); }
 .fresh { display: grid; grid-template-columns: minmax(150px, 220px) 1fr auto; gap: 4px 10px; align-items: center; font-size: 13px; margin: 8px 0 16px; }
 .fresh i { display: block; height: 8px; border-radius: 4px; background: var(--ok, #3fb68b); }
+/* методология и проверка на флаговете */
+.rule { border-top: 1px solid var(--line); padding: 6px 0 2px; scroll-margin-top: 12px; }
+.rule h3 { font-size: 15px; margin: 6px 0; }
+.rule dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px; }
+.rule dt { color: var(--muted); font: 500 12px var(--mono); }
+.rule dd { margin: 0; overflow-wrap: anywhere; }
+.case { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; scroll-margin-top: 12px; }
+.case.done { border-left: 3px solid var(--line2); }
+.case p { margin: 4px 0; overflow-wrap: anywhere; }
+.case form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.case form input[name=note] { flex: 1; min-width: 0; }
+@media (max-width: 600px) { .rule dl { grid-template-columns: 1fr; } .rule dt { margin-top: 4px; } }

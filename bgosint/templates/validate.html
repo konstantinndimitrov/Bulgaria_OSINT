@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_m.html" as m %}
+{% block title %}Проверка на флаговете · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Проверка на флаговете</h1>
+<p class="muted">За всеки случай отворете профила и източниците и решете дали флагът е верен: фактите отговарят на правилото и не са грешка в данните или в съвпадението по име.
+Извадката се прави с <code>bgosint sample</code>. Как се смята точността: <a href="/methodology#accuracy">методология</a>.</p>
+
+<table class="tbl">
+  <thead><tr><th>Флаг</th><th>Проверени</th><th>Вярно / невярно / неясно</th><th>Точност (95%)</th></tr></thead>
+  {% for r in rules if r.st or r.code in first %}<tr class="{{ 'warn' if r.st and r.st.low }}">
+    <td><a href="/validate?code={{ r.code }}" class="chip f-{{ r.code }} {{ 'sel' if code == r.code }}" title="{{ r.name }}">{{ FLAG_SHORT.get(r.code, r.code) }}</a></td>
+    <td class="num">{{ (r.st.done | int) if r.st else 0 }} / {{ (r.st.sampled | int) if r.st else 0 }}</td>
+    <td class="num">{% if r.st %}{{ r.st.t | int }} / {{ r.st.f | int }} / {{ r.st.u | int }}{% else %}—{% endif %}</td>
+    <td>{% if r.st and r.st.n %}{{ (r.st.p * 100) | round | int }}% <span class="muted small">{{ (r.st.lo * 100) | round | int }}–{{ (r.st.hi * 100) | round | int }}%</span>{% if r.st.low %} <span class="warn-t">нисък сигнал</span>{% endif %}{% if r.st.rec is not none and r.st.rec != r.st.weight %} <span class="muted small">препоръка: тегло {{ r.st.rec }} вместо {{ r.st.weight }}</span>{% endif %}{% else %}<span class="muted">още не е проверен</span>{% endif %}</td>
+  </tr>{% endfor %}
+</table>
+
+{% if code %}
+<h2>{{ FLAG_NAMES.get(code, code) }} <a class="small" href="/methodology#{{ code }}">как се смята</a></h2>
+{% for c in cases %}
+<article class="case {{ 'done' if c.verdict }}" id="{{ c.id }}">
+  <p>{{ m.ent(c.id, c.name or c.id, c.kind) }} <span class="muted small">{{ 'най-висок риск' if c.sk == 'top' else 'случаен' }}{% if c.weight %} · тегло {{ c.weight }}{% endif %}</span></p>
+  <p class="small">{% if c.detail is not none %}{{ c.detail | links }}{% else %}<span class="muted">флагът вече не е вдигнат (данните са обновени)</span>{% endif %}</p>
+  <p class="small muted">Източници: {% for i in c.si %}{% if i.url %}<a href="{{ i.url }}" target="_blank" rel="noopener" title="{{ i.tip }}">{{ i.name }}</a>{% else %}{{ i.name }}{% endif %}{% if i.date %} {{ i.date }}{% endif %}{{ ', ' if not loop.last }}{% else %}няма{% endfor %}</p>
+  {% if c.verdict %}<p class="small">Решение: <b>{{ {'true': 'вярно', 'false': 'невярно', 'unclear': 'неясно'}[c.verdict] }}</b> <span class="muted">{{ c.user }} {{ (c.at or '')[:10] }}</span>{% if c.note %} – {{ c.note }}{% endif %}</p>{% endif %}
+  <form method="post" action="/validate">
+    <input type="hidden" name="entity_id" value="{{ c.id }}"><input type="hidden" name="code" value="{{ code }}">
+    <input name="note" value="{{ c.note or '' }}" placeholder="Бележка (по желание)" aria-label="Бележка" maxlength="1000">
+    <button name="verdict" value="true" class="{{ 'on' if c.verdict == 'true' else 'ghost' }}">✓ вярно</button>
+    <button name="verdict" value="false" class="{{ 'on' if c.verdict == 'false' else 'ghost' }}">✗ невярно</button>
+    <button name="verdict" value="unclear" class="{{ 'on' if c.verdict == 'unclear' else 'ghost' }}">? неясно</button>
+  </form>
+</article>
+{% else %}<p class="muted">Няма извадка за този флаг. Пуснете <code>bgosint sample {{ code }}</code>.</p>{% endfor %}
+{% else %}<p class="muted">Изберете флаг от таблицата.</p>{% endif %}
+{% endblock %}

@@ -392,3 +392,29 @@ async fn flag_baseline_bars() {
         assert!(html.contains(">75%<") && html.contains(">16%<") && html.contains("тежи повече"), "{uri}");
     }
 }
+
+#[tokio::test]
+async fn methodology_public_validate_needs_login() {
+    let (_d, app) = setup(true, true);
+    let (s, html) = get(&app, "/methodology", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(html.contains("id=\"single_bid\"") && html.contains("още не е проверен") && html.contains("Право на отговор"), "{html}");
+    assert_eq!(get(&app, "/validate", None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(post(&app, "/validate", "entity_id=c%3A206111111&code=new_winner&verdict=true").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(get(&app, "/validate", Some("ана:дълга парола 1")).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn validate_records_verdict() {
+    let (d, app) = setup(false, false);
+    let c = bgosint_core::connect(d.path().join("t.db")).unwrap();
+    bgosint_core::review::sample(&c, &["new_winner"], 20, 5, 1).unwrap();
+    let (_, html) = get(&app, "/validate?code=new_winner", None).await;
+    assert!(html.contains("ДАРК ФОРЕСТ") && html.contains("value=\"unclear\""), "{html}");
+    let (s, loc, _) = post(&app, "/validate", "entity_id=c%3A206111111&code=new_winner&verdict=false&note=%D0%B3%D1%80%D0%B5%D1%88%D0%BA%D0%B0").await;
+    assert_eq!((s, loc.as_str()), (StatusCode::SEE_OTHER, "/validate?code=new_winner#c%3A206111111"));
+    assert_eq!(post(&app, "/validate", "entity_id=c%3A1&code=new_winner&verdict=maybe").await.0, StatusCode::BAD_REQUEST);
+    let (_, html) = get(&app, "/validate?code=new_winner", None).await;
+    assert!(html.contains("невярно") && html.contains("грешка") && html.contains("0%"), "{html}");
+    assert!(get(&app, "/methodology", None).await.1.contains("0% верни (0 от 1 проверени"));
+}
