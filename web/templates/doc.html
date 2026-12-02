@@ -5,7 +5,7 @@
 <h1>{{ doc.filename }}</h1>
 {% if doc.note %}<p class="note {{ 'ok' if 'без текст' not in doc.note }}">{{ doc.note }}. Проверете разпознатия текст: OCR може да греши в имена и цифри.</p>{% endif %}
 <div class="grid-side">
-  <section class="card scroll"><h2>Текст</h2><pre class="doc-text">{{ doc.text | truncate(60000) }}</pre></section>
+  <section class="card scroll"><h2>Текст</h2><pre class="doc-text">{{ doc.text }}</pre></section>
   <section class="card"><h2>Открити обекти ({{ hits | length }})</h2>
     <table class="tbl">{% for h in hits %}<tr><td>{{ m.ent(h.entity_id, h.name, h.kind, h.score) }}<div class="muted small">по „{{ h.match }}“</div></td></tr>
       {% else %}<tr><td class="muted">Няма разпознати ЕИК или известни имена.</td></tr>{% endfor %}</table>

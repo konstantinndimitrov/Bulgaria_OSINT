@@ -8,6 +8,7 @@ pub(crate) mod entity;
 mod journalist;
 mod pages;
 mod req;
+pub(crate) mod sources;
 pub(crate) mod viz;
 
 use std::collections::HashMap;
@@ -154,13 +155,20 @@ fn templates(dir: PathBuf) -> Environment<'static> {
         }
         minijinja_contrib::pycompat::unknown_method_callback(state, value, method, args)
     });
-    for k in ["FLAG_NAMES", "FLAG_SHORT", "STATUSES", "CLAIM_STATUSES", "SOURCE_KINDS", "STORIES", "EVIDENCE", "LEVELS", "GROUPS"] {
+    for k in ["FLAG_NAMES", "FLAG_SHORT", "STATUSES", "CLAIM_STATUSES", "SOURCE_KINDS", "STORIES", "EVIDENCE", "LEVELS", "GROUPS", "BASELINE"] {
         env.add_global(k, Value::from_serialize(&LABELS[k]));
     }
     env.add_global("LEVEL", Value::from_function(|c: Value| level_name(f64::try_from(c).unwrap_or(0.0))));
+    env.add_global(
+        "CERT",
+        Value::from_function(|role: String, conf: Option<f64>, note: Option<String>| {
+            let (kind, label, basis) = bgosint_core::labels::link_cert(&role, conf, note.as_deref().unwrap_or(""));
+            Value::from_serialize(serde_json::json!({"kind": kind, "label": label, "basis": basis}))
+        }),
+    );
     env.add_global("group", Value::from_function(|role: String| bgosint_core::graph::group(&role)));
     env.add_filter("money", |v: Value| bgosint_core::util::money(f64::try_from(v).unwrap_or(0.0)));
-    env.add_filter("truncate", truncate);
+    env.add_filter("links", links);
     env.add_filter("format", format);
     env.add_filter("urlencode", urlencode);
     env.add_filter("round", round);
@@ -176,15 +184,27 @@ fn templates(dir: PathBuf) -> Environment<'static> {
     env
 }
 
-/// Jinja2 truncate(length=255, killwords=False, end='...', leeway=5): реже по дума.
-fn truncate(v: Value, length: Option<usize>) -> String {
+
+/// Фильтър `links`: екранира като форматера и превръща `[[id|име]]` в препратки (`ring:N` -> /rings/N).
+/// Текстът се показва целият (без съкращаване); дългият се пренася в клетката.
+fn links(v: Value) -> Value {
     let s = if v.is_none() { "None".to_string() } else { v.to_string() };
-    let length = length.unwrap_or(255);
-    if s.chars().count() <= length + 5 {
-        return s;
+    let mut o = String::with_capacity(s.len());
+    let mut rest = s.as_str();
+    while let Some(i) = rest.find("[[") {
+        let Some(j) = rest[i..].find("]]").map(|j| i + j) else { break };
+        match rest[i + 2..j].split_once('|') {
+            Some((id, name)) if !id.is_empty() && !id.contains(['"', '<', '>', ' ']) => {
+                o.push_str(&escape_html(&rest[..i]));
+                let href = id.strip_prefix("ring:").map_or(format!("/e/{id}"), |n| format!("/rings/{n}"));
+                o.push_str(&format!("<a href=\"{}\">{}</a>", escape_html(&href), escape_html(name)));
+            }
+            _ => o.push_str(&escape_html(&rest[..j + 2])),
+        }
+        rest = &rest[j + 2..];
     }
-    let head = bgosint_core::util::take(&s, length.saturating_sub(3));
-    format!("{}...", head.rsplit_once(' ').map_or(head, |(a, _)| a))
+    o.push_str(&escape_html(rest));
+    Value::from_safe_string(o)
 }
 
 /// Jinja2 urlencode за низ: urllib quote със safe="/" (None -> „None“).

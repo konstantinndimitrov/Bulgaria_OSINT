@@ -31,6 +31,26 @@ pub fn flag_name(code: &str) -> String {
     LABELS["FLAG_NAMES"].get(code).and_then(Value::as_str).unwrap_or(code).to_string()
 }
 
+/// Колко сигурна е връзката: (клас, етикет, основание). Без ≈ в ролята връзката е по регистров номер (ЕИК) или документ;
+/// ≈ е по име: основанието е в бележката („ниво: ✓ същото име; ✓ същия град…“), без бележка – само името.
+pub fn link_cert(role: &str, conf: Option<f64>, note: &str) -> (&'static str, &'static str, String) {
+    if !role.starts_with('≈') {
+        return ("exact", "точно", "по регистров номер (ЕИК) или документ".into());
+    }
+    let c = conf.unwrap_or(0.0);
+    let basis = note.split_once(": ").map_or(note, |x| x.1).trim();
+    let basis = if basis.is_empty() { "само име: няма друг признак за сравнение".to_string() } else { basis.to_string() };
+    if c >= 100.0 {
+        ("confirmed", "точно (потвърдено)", format!("потвърдено от журналист или документ. {basis}"))
+    } else if c >= STRONG {
+        ("high", "≈ висока", basis)
+    } else if c >= 40.0 {
+        ("mid", "≈ средна", basis)
+    } else {
+        ("low", "≈ ниска", basis)
+    }
+}
+
 /// match.level_name
 pub fn level_name(c: f64) -> &'static str {
     if c >= 100.0 {
@@ -43,5 +63,21 @@ pub fn level_name(c: f64) -> &'static str {
         "съмнително"
     } else {
         "различни лица"
+    }
+}
+
+#[cfg(test)]
+mod cert_tests {
+    use super::link_cert;
+
+    #[test]
+    fn link_cert_levels() {
+        assert_eq!(link_cert("управител", None, "").0, "exact");
+        let (k, l, b) = link_cert("≈ възможно същото лице", Some(60.0), "възможно: ✓ същото име; ✓ същия град");
+        assert_eq!((k, l), ("mid", "≈ средна"));
+        assert_eq!(b, "✓ същото име; ✓ същия град");
+        assert_eq!(link_cert("≈ възможно същото лице", Some(30.0), "").2, "само име: няма друг признак за сравнение");
+        assert_eq!(link_cert("≈ възможно същото лице", Some(90.0), "x").0, "high");
+        assert_eq!(link_cert("≈ възможно същото лице", Some(100.0), "").0, "confirmed");
     }
 }

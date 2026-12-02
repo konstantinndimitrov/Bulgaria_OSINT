@@ -15,16 +15,49 @@ use crate::{db, AppError, State};
 
 type Out = Result<Response, AppError>;
 const TOP: usize = 7; // контрагенти поотделно; останалите са един поток „още N“
+const HEAT: usize = 15; // доставчици в топлинната карта
 const RIVALS: i64 = 5; // най-честите съперници в таймлайна
 const MAX_NOTICES: i64 = 120;
 
 pub fn routes() -> Router<State> {
     Router::new()
         .route("/api/flows/{*eid}", get(flows))
+        .route("/api/heatmap/{*eid}", get(heatmap))
         .route("/api/split/{*eid}", get(split))
         .route("/api/rotation/{*eid}", get(rotation))
         .route("/api/months", get(months))
         .route("/api/timeline/{*eid}", get(timeline))
+        .route("/api/history/{*eid}", get(history))
+}
+
+/// Всички роли на обекта във времето (без ≈ хипотезите и поръчките): с кого, от кога до кога; длъжностите му;
+/// датите на спечелените поръчки (за фирма).
+async fn history(S(st): S<State>, Path(eid): Path<String>) -> Out {
+    let out = db(&st, move |c| {
+        let cond = "l.role NOT LIKE '≈%' AND l.role != 'изпълнител по поръчка'";
+        let mut roles = rows(
+            c,
+            &format!(
+                "SELECT * FROM (SELECT l.dst id, e.name, l.role, l.since, l.until FROM links l JOIN entities e ON e.id = l.dst WHERE l.src = ?1 AND {cond}
+                 UNION ALL SELECT l.src, e.name, l.role, l.since, l.until FROM links l JOIN entities e ON e.id = l.src WHERE l.dst = ?1 AND {cond}
+                 UNION ALL SELECT NULL, '', post, start, end FROM positions WHERE entity_id = ?1)
+                 ORDER BY since = '', since, role LIMIT 3000"
+            ),
+            [&eid],
+        )?;
+        for r in &mut roles {
+            let g = if r["id"].is_null() { "post" } else { bgosint_core::graph::group(s(r, "role")) };
+            r.insert("group".into(), g.into());
+        }
+        let contracts = rows(
+            c,
+            "SELECT date, value v, buyer_name buyer FROM contracts WHERE winner_id = ? AND date != '' ORDER BY value DESC LIMIT 2000",
+            [&eid],
+        )?;
+        Ok(json!({"roles": roles, "contracts": contracts}))
+    })
+    .await?;
+    Ok(Json(out).into_response())
 }
 
 /// Обществените поръчки по месеци: сума, брой и дял с една оферта (от тези, за които броят оферти е известен).
@@ -117,6 +150,38 @@ async fn flows(S(st): S<State>, Path(eid): Path<String>) -> Out {
             )
         };
         Ok(json!({"id": eid, "name": name, "in": side(c, &q("winner", "buyer"), &eid)?, "out": side(c, &q("buyer", "winner"), &eid)?}))
+    })
+    .await?;
+    Ok(Json(out).into_response())
+}
+
+/// Възложител × изпълнители по години: първите HEAT доставчика по сума, клетка = сума и брой за годината.
+async fn heatmap(S(st): S<State>, Path(eid): Path<String>) -> Out {
+    let out = db(&st, move |c| {
+        let found = rows(
+            c,
+            "SELECT winner_id id, winner_name name, substr(date, 1, 4) y, count(*) n, sum(value) v FROM contracts
+             WHERE buyer_id = ? AND buyer_id IS NOT winner_id AND winner_id IS NOT NULL AND value > 0 AND date != ''
+             GROUP BY winner_id, y",
+            [&eid],
+        )?;
+        let mut tot: HashMap<String, f64> = HashMap::new();
+        for r in &found {
+            *tot.entry(s(r, "id").to_string()).or_default() += f(r, "v");
+        }
+        let mut top: Vec<(String, f64)> = tot.into_iter().collect();
+        top.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        top.truncate(HEAT);
+        let years: std::collections::BTreeSet<&str> = found.iter().map(|r| s(r, "y")).collect();
+        let suppliers: Vec<J> = top
+            .iter()
+            .map(|(id, v)| {
+                let mine = || found.iter().filter(|r| s(r, "id") == id);
+                let cells: Vec<J> = mine().map(|r| json!({"y": r["y"], "v": f(r, "v"), "n": r["n"]})).collect();
+                json!({"id": id, "name": mine().next().map(|r| r["name"].clone()), "v": v, "cells": cells})
+            })
+            .collect();
+        Ok(json!({"years": years, "suppliers": suppliers}))
     })
     .await?;
     Ok(Json(out).into_response())

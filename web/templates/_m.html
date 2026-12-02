@@ -3,7 +3,7 @@
 {%- endmacro %}
 
 {% macro risk(score) -%}
-{% if score and not anon() %}<span class="risk r{{ 3 if score >= 8 else (2 if score >= 4 else 1) }}" title="Сбор от теглата на червените флагове">⚑ {{ score }}</span>{% endif %}
+{% if score %}<span class="risk r{{ 3 if score >= 8 else (2 if score >= 4 else 1) }}" title="Сбор от теглата на червените флагове">⚑ {{ score }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro ent(id, name, k=None, score=0) -%}
@@ -16,6 +16,10 @@
 
 {% macro conf(c) -%}
 {% if c is not none %}<span class="conf c{{ 3 if c >= 90 else (2 if c >= 40 else 1) }}" title="Извод за самоличността (без документ никога не е 100%)">{{ '✓ ' if c >= 100 }}{{ LEVEL(c) }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro cert(role, c, note) -%}
+{% set k = CERT(role, c, note) %}<span class="conf {{ {'exact': 'c0', 'confirmed': 'c3', 'high': 'c3', 'mid': 'c2', 'low': 'c1'}[k.kind] }}" title="{{ 'Основание: ' ~ k.basis }}">{{ k.label }}</span>
 {%- endmacro %}
 
 {% macro decide(ext, tr, status) -%}
@@ -45,7 +49,7 @@
   </label>
   <label class="ctl chk"><input type="checkbox" id="g-all" checked> цялата история</label>
   {% if show_depth %}<label class="ctl">Дълбочина <select id="g-depth"><option selected>1</option><option>2</option><option>3</option></select></label>{% endif %}
-  <span class="ctl groups">{% for k, v in GROUPS.items() if not (anon() and k in ("match", "family")) %}<label class="chk g-{{ k }}"><input type="checkbox" value="{{ k }}" {{ 'checked' if k != 'debt' }}> {{ v }}</label>{% endfor %}</span>
+  <span class="ctl groups">{% for k, v in GROUPS.items() %}<label class="chk g-{{ k }}"><input type="checkbox" value="{{ k }}" {{ 'checked' if k != 'debt' }}> {{ v }}</label>{% endfor %}</span>
   <button type="button" class="ghost" id="g-fit" title="Побери всичко">⤢</button>
   <button type="button" class="ghost" id="g-png" title="Свали като PNG">PNG</button>
 </div>
@@ -54,9 +58,9 @@
 {% macro legend() -%}
 <div class="legend">
   <span><i class="dot company"></i>фирма</span><span><i class="dot person"></i>лице</span><span><i class="dot offshore"></i>офшор / ICIJ</span>
-  <span><i class="dot pep"></i>ПЕП</span><span><i class="dot party"></i>партия</span>{% if not anon() %}<span><i class="ring-hint"></i>рисков (⚑)</span>{% endif %}
+  <span><i class="dot pep"></i>ПЕП</span><span><i class="dot party"></i>партия</span><span><i class="ring-hint"></i>рисков (⚑)</span>
   <span><i class="ln own"></i>собственост</span><span><i class="ln mgmt"></i>управление</span><span><i class="ln contract"></i>поръчка</span>
-  <span><i class="ln donation"></i>дарение</span>{% if not anon() %}<span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln family"></i>≈ роднина</span>{% endif %}<span><i class="ln ended"></i>заличена</span>
+  <span><i class="ln donation"></i>дарение</span><span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln family"></i>≈ роднина</span><span><i class="ln ended"></i>заличена</span>
 </div>
 {%- endmacro %}
 
@@ -88,7 +92,21 @@
 </p>{% endif %}
 {%- endmacro %}
 
-{% macro contract(c, n=110) -%}
-{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(n) }}</a>{% else %}{{ c.title | truncate(n) }}{% endif %}
+{% macro contract(c) -%}
+{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}
 {%- if c.notice and not c.url %}{% if c.id.startswith('isun:') %} <span class="muted mono small" title="Договор по европейски проект (ИСУН)">проект {{ c.notice }}</span>{% else %} <span class="muted mono small" title="ЦАИС не дава пряк линк по този номер: потърсете го в app.eop.bg">УНП {{ c.notice }}</span>{% endif %}{% endif %}
+{%- endmacro %}
+
+{# флаг-процент (flag_rates): стълбчета обект / средно за сектора / за възложителя и защо е вдигнат #}
+{% macro baseline(r) -%}
+{% if r %}<div class="base">
+  <span>{{ BASELINE.entity }} <small class="muted">({{ r.n }})</small></span><i class="obj" style="width: {{ (r.rate * 100) | round }}%"></i><span class="num">{{ (r.rate * 100) | round | int }}%</span>
+  <span>{{ BASELINE.sector }} <small class="muted">{{ r.sector }}</small></span><i style="width: {{ (r.sector_rate * 100) | round }}%"></i><span class="num">{{ (r.sector_rate * 100) | round | int }}%</span>
+  {% if r.buyer_rate is not none %}<span>{{ BASELINE.buyer }} <small class="muted">{{ r.buyer | links }}</small></span><i style="width: {{ (r.buyer_rate * 100) | round }}%"></i><span class="num">{{ (r.buyer_rate * 100) | round | int }}%</span>{% endif %}
+</div>
+<p class="base-why"><b>{{ BASELINE.why }}:</b> {{ BASELINE.rule }}{% if r.buyer_rate is not none %}; {{ BASELINE.buyer_above if r.rate >= r.buyer_rate * 2 or r.rate >= r.buyer_rate + 0.3 else BASELINE.buyer_usual }}{% endif %}.</p>{% endif %}
+{%- endmacro %}
+
+{% macro src(si, full=False) -%}
+{% if si and si.name %}<span class="src">{% if si.url %}<a href="{{ si.url }}" target="_blank" rel="noopener" title="{{ si.tip }}">{% if full %}Източник: {% endif %}{{ si.name }}{% if si.date %} · към {{ si.date }}{% endif %} ↗</a>{% else %}<span title="{{ si.tip }}">{% if full %}Източник: {% endif %}{{ si.name }}{% if si.date %} · към {{ si.date }}{% endif %}</span>{% endif %}</span>{% endif %}
 {%- endmacro %}

@@ -51,18 +51,21 @@ async fn search_page_renders_with_risk() {
 }
 
 #[tokio::test]
-async fn public_mode_hides_risk_and_requires_login_elsewhere() {
+async fn public_mode_shows_analyses_and_requires_login_for_workspace() {
     let (_d, app) = setup(true, true);
     let (s, html) = get(&app, "/search?q=%D0%B4%D0%B0%D1%80%D0%BA", None).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(html.contains("ДАРК ФОРЕСТ") && !html.contains("⚑") && html.contains("Вход за журналисти"));
+    assert!(html.contains("ДАРК ФОРЕСТ") && html.contains("⚑") && html.contains("Вход за журналисти"));
     let (_, json) = get(&app, "/api/search?q=dark", None).await;
-    assert!(json.contains("\"score\":0"), "{json}");
-    assert_eq!(get(&app, "/flags", None).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(get(&app, "/", None).await.0, StatusCode::SEE_OTHER);
-    // с вход: рискът се вижда
-    let (_, json) = get(&app, "/api/search?q=dark", Some("ана:дълга парола 1")).await;
     assert!(json.contains("\"score\":5"), "{json}");
+    // анализите са публични; работното място (казуси, документи, съвпадения за проверка) иска вход
+    for u in ["/flags", "/rings", "/path", "/donations", "/peps", "/declarations", "/sanctions", "/media", "/map", "/offshore"] {
+        assert_eq!(get(&app, u, None).await.0, StatusCode::OK, "{u}");
+    }
+    for u in ["/cases", "/docs", "/matches", "/leads", "/watch", "/audit", "/export/c:206111111"] {
+        assert_eq!(get(&app, u, None).await.0, StatusCode::UNAUTHORIZED, "{u}");
+    }
+    assert_eq!(get(&app, "/", None).await.0, StatusCode::SEE_OTHER);
 }
 
 #[tokio::test]
@@ -109,6 +112,18 @@ async fn entity_page_and_apis() {
     assert_eq!(get(&app, "/api/graph/c:206111111?date=2024-13-01", None).await.0, StatusCode::BAD_REQUEST);
     let (_, json) = get(&app, "/api/entity/c:206111111", me).await;
     assert!(json.contains("new_winner") && json.contains("\"links\":1"), "{json}");
+
+    c.execute_batch(
+        "INSERT INTO contracts(id, buyer_id, buyer_name, winner_id, winner_name, value, date)
+           VALUES('t2', 'c:000000001', 'ОБЩИНА', 'c:206111111', 'ДАРК ФОРЕСТ', 5000, '2023-02-01'),
+                 ('t3', 'c:000000001', 'ОБЩИНА', 'c:000000001', 'ОБЩИНА', 9000, '2023-03-01');",
+    )
+    .unwrap();
+    let (_, json) = get(&app, "/api/heatmap/c:000000001", None).await;
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["years"], serde_json::json!(["2023", "2024"]), "{json}");
+    assert_eq!(v["suppliers"].as_array().unwrap().len(), 1, "{json}"); // самодоставката е изключена
+    assert_eq!(v["suppliers"][0]["cells"].as_array().unwrap().len(), 2);
 
     let (_, html) = get(&app, "/life/c:206111111", None).await;
     assert!(html.contains("Иван Петров е вписан(а) като управител на ДАРК ФОРЕСТ."), "{html}");
@@ -285,4 +300,95 @@ async fn search_by_address_and_person_roles() {
     assert!(html.contains("ДАРК ФОРЕСТ"), "{html}");
     let (_, html) = get(&app, "/search?kind=roles&q=%D0%B8%D0%B2%D0%B0%D0%BD+%D0%BF%D0%B5%D1%82%D1%80%D0%BE%D0%B2", None).await;
     assert!(html.contains("ДАРК ФОРЕСТ") && html.contains("управител"), "{html}");
+}
+
+#[test]
+fn links_filter() {
+    let l = |s: &str| super::links(minijinja::Value::from(s)).to_string();
+    assert_eq!(l("a <b> & c"), "a &lt;b&gt; &amp; c");
+    assert_eq!(l("срещу [[c:1|X <ООД>]] ([[ring:12|един обръч #12]])"), "срещу <a href=\"/e/c:1\">X &lt;ООД&gt;</a> (<a href=\"/rings/12\">един обръч #12</a>)");
+    assert_eq!(l("счупен [[c:1|X"), "счупен [[c:1|X");
+    assert_eq!(l("[[c:1|Дълго име на фирма]] още думи тук"), "<a href=\"/e/c:1\">Дълго име на фирма</a> още думи тук"); // без съкращаване
+}
+
+#[tokio::test]
+async fn namesake_warning_and_cert_badges() {
+    let (d, app) = setup(false, false);
+    let c = bgosint_core::connect(d.path().join("t.db")).unwrap();
+    c.execute_batch(
+        "INSERT INTO entities(id, kind, name, name_norm) VALUES('p:1', 'person', 'Иван Петров', 'иван петров'), ('p:2', 'person', 'Иван Петров', 'иван петров');
+         INSERT INTO links(src, dst, role, since, until, source, note, confidence) VALUES
+           ('p:1', 'c:206111111', 'управител', '2022-01-01', NULL, 'ТР', NULL, NULL),
+           ('p:2', 'p:1', '≈ възможно същото лице', '', NULL, 'ЦИК', 'възможно: ✓ същото име; – няма град', 60);",
+    )
+    .unwrap();
+    let (s, html) = get(&app, "/e/p:1", None).await;
+    assert_eq!(s, StatusCode::OK, "{html}");
+    assert!(html.contains("Има 1 друго лице със същото име") && html.contains("/e/p%3A2"), "{html}");
+    assert!(html.contains("≈ средна") && html.contains("✓ същото име; – няма град") && html.contains(">точно<"), "{html}");
+    let (_, html) = get(&app, "/path?a=p:2&b=p:1&groups=match", None).await;
+    assert!(html.contains("Най-слабо звено") && html.contains("≈ средна"), "{html}");
+}
+
+#[tokio::test]
+async fn history_and_people_at_contract_date() {
+    let (d, app) = setup(true, true);
+    let c = bgosint_core::connect(d.path().join("t.db")).unwrap();
+    c.execute_batch(
+        "INSERT INTO entities(id, kind, name) VALUES('p:1', 'person', 'Иван Петров'), ('p:3', 'person', 'Мария Колева'), ('kpk:1', 'person', 'Иван Петров');
+         INSERT INTO links(src, dst, role, since, until, source, confidence) VALUES
+           ('p:1', 'c:206111111', 'управител', '2022-01-01', NULL, 'ТР', NULL),
+           ('p:3', 'c:206111111', 'съдружник', '2020-01-01', '2021-01-01', 'ТР', NULL),
+           ('kpk:1', 'p:1', '≈ възможно същото лице', '', NULL, 'анализ', 95);
+         INSERT INTO positions VALUES('kpk:1', 'кмет', '2023-01-01', NULL, 'КПК');
+         INSERT INTO contracts(id, winner_id, value, date) VALUES('t9', 'c:206111111', 500, '2024-05-01'), ('t8', 'c:206111111', 300, '2024-04-01');",
+    )
+    .unwrap();
+    let (s, json) = get(&app, "/api/history/c:206111111", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["roles"].as_array().unwrap().len(), 2, "{json}"); // без ≈
+    assert_eq!(v["roles"][0]["group"], "own");
+    assert_eq!(v["contracts"][0]["date"], "2024-05-01");
+    // към датата: само Иван Петров (Мария е излязла); длъжността се вижда и без вход
+    let (_, html) = get(&app, "/e/c:206111111", Some("ана:дълга парола 1")).await;
+    assert!(html.contains("1 лица · длъжностно лице") && html.contains("тогава кмет") && html.contains("същите ↑"), "{html}");
+    let (_, html) = get(&app, "/e/c:206111111", None).await;
+    assert!(html.contains("1 лица") && html.contains("тогава кмет"));
+}
+
+#[test]
+fn source_chips_link_to_primary_record() {
+    let meta: bgosint_core::Row = serde_json::from_value(serde_json::json!({"ted_last": "2026-11-29"})).unwrap();
+    let tr = crate::sources::info("ТР 2026-11-16", "123456789", &meta);
+    assert_eq!(tr["name"], "ТР");
+    assert_eq!(tr["date"], "2026-11-16");
+    assert!(tr["url"].as_str().unwrap().ends_with("uic=123456789"));
+    let ted = crate::sources::info("TED 101383-2026", "", &meta);
+    assert_eq!(ted["url"], "https://ted.europa.eu/en/notice/-/detail/101383-2026");
+    assert_eq!(ted["date"], "2026-11-29");
+    // без ЕИК регистърът няма пряка връзка: началната страница, не счупена връзка
+    assert_eq!(crate::sources::info("ТР 2026-11-16", "", &meta)["url"], "https://portal.registryagency.bg/");
+    assert_eq!(crate::sources::info("анализ на имената", "", &meta)["url"], "");
+    assert_eq!(crate::sources::info("нещо ново", "", &meta)["name"], "нещо ново");
+    let f = crate::sources::freshness(&meta, chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
+    let ted = f.iter().find(|x| x["name"] == "TED").unwrap();
+    assert_eq!((ted["age"].as_i64(), ted["stale"].as_bool()), (Some(32), Some(true)));
+}
+
+#[tokio::test]
+async fn flag_baseline_bars() {
+    let (dir, app) = setup(false, false);
+    let c = bgosint_core::connect(&dir.path().join("t.db")).unwrap();
+    c.execute_batch(
+        "INSERT INTO flags VALUES('c:206111111', 'single_bid', '3 от 4 поръчки с една оферта (75%)', 3);
+         INSERT INTO flag_rates VALUES('c:206111111', 'single_bid', 0.75, 4, 'CPV 45 – строителство', 0.16, 'нейните възложители', 0.2);",
+    )
+    .unwrap();
+    for uri in ["/e/c:206111111", "/flags?code=single_bid"] /* /flags без код е вече в кеша от setup */ {
+        let (s, html) = get(&app, uri, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(html.contains("средно за сектора") && html.contains("CPV 45 – строителство") && html.contains("Защо е вдигнат"), "{uri}");
+        assert!(html.contains(">75%<") && html.contains(">16%<") && html.contains("тежи повече"), "{uri}");
+    }
 }

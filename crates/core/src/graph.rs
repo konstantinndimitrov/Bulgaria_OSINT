@@ -7,7 +7,7 @@ use anyhow::Result;
 use rusqlite::{params_from_iter, Connection};
 use serde_json::{json, Value};
 
-use crate::labels::{level_name, CONTRACT_ROLE, MATCH_ROLE, OWNER_ROLES};
+use crate::labels::{level_name, link_cert, CONTRACT_ROLE, OWNER_ROLES};
 use crate::util::{f, is_null, s};
 use crate::{rows, Row};
 
@@ -243,11 +243,13 @@ pub fn to_cy(ents: &IndexMap<String, Row>, edges: &[Row], highlight: &[&str]) ->
     for r in edges.iter().filter(|r| ents.contains_key(s(r, "src")) && ents.contains_key(s(r, "dst"))) {
         let role = s(r, "role");
         let conf = f(r, "confidence");
-        let label = if conf != 0.0 && role == MATCH_ROLE { format!("{role} ({})", level_name(conf)) } else { role.to_string() };
+        let label = if conf != 0.0 && role.starts_with('≈') { format!("{role} ({})", level_name(conf)) } else { role.to_string() };
+        let (cert, _, basis) = link_cert(role, r.get("confidence").and_then(Value::as_f64), s(r, "note"));
         out.push(json!({"data": {
             "id": format!("{}|{}|{}|{}", s(r, "src"), s(r, "dst"), role, s(r, "since")),
             "source": r["src"], "target": r["dst"], "label": label, "group": group(role),
-            "since": r["since"], "until": r["until"], "doc": r["source"], "note": r["note"], "confidence": r["confidence"]}}));
+            "since": r["since"], "until": r["until"], "doc": r["source"], "note": r["note"], "confidence": r["confidence"],
+            "cert": cert, "basis": basis}}));
     }
     out
 }
@@ -333,7 +335,7 @@ mod tests {
     #[test]
     fn groups_and_neighbourhood() {
         assert_eq!(group("≈ възможен брат/сестра"), "family");
-        assert_eq!(group(MATCH_ROLE), "match");
+        assert_eq!(group(crate::labels::MATCH_ROLE), "match");
         assert_eq!(group("съдружник"), "own");
         assert_eq!(group("запор"), "debt");
         assert_eq!(group("управител"), "mgmt");

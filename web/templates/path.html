@@ -24,14 +24,14 @@
   <ol class="chain card">
     {% for node, link in steps %}
     <li>{{ m.ent(node.id, node.name, node.kind, node.score) }}
-      {% if link %}<div class="hop g-{{ group(link.role) }}">↓ {{ link.role }} · {{ link.since or '?' }} – {{ link.until or 'действаща' }}{% if link.note %} · {{ link.note }}{% endif %} · <span class="mono">{{ link.source }}</span></div>{% endif %}
+      {% if link %}<div class="hop g-{{ group(link.role) }}">↓ {{ link.role }} {{ m.cert(link.role, link.confidence, link.note) }} ·{{ link.since or '?' }} – {{ link.until or 'действаща' }}{% if link.note %} · {{ link.note }}{% endif %} · <span class="mono">{{ link.source }}</span></div>{% endif %}
     </li>
     {% endfor %}
   </ol>
   <div class="panel"><div id="graph" class="short"></div>{{ m.legend() }}</div>
 </div>
 <script type="application/json" id="graph-data">{{ elements | tojson }}</script>
-{% if via_match %}<p class="note">Пътят минава през съвпадение по име (≈). Проверете дали става дума за едно и също лице.</p>{% endif %}
+{% if via_match %}<p class="note">Пътят минава през съвпадение по име (≈). Най-слабо звено: {{ m.cert('≈', weakest, '') }} – сигурността на целия път не е по-голяма. Проверете дали става дума за едно и също лице.</p>{% else %}<p class="muted small">Всички звена са по регистров номер или документ: {{ m.cert('', none, '') }}</p>{% endif %}
 {% elif searched %}
 <p class="note">Не е намерен път до 6 стъпки между двата обекта{% if date %} към {{ date }}{% endif %}. Опитайте с повече видове връзки или без дата.</p>
 {% endif %}
@@ -41,5 +41,5 @@
 <script defer src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
-<script defer src="/static/graph.js?v=13"></script>
+<script defer src="/static/graph.js?v=15"></script>
 {% endblock %}

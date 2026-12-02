@@ -1,6 +1,7 @@
 //! Общо ядро: базата (същата схема като bgosint/db.py), нормализиране на имена, търсене, потребители,
 //! граф, доклади и декларации за показване.
 pub mod analysis;
+pub mod baselines;
 pub mod casework;
 pub mod db;
 pub mod declarations;

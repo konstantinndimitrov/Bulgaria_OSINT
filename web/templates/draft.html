@@ -48,6 +48,6 @@
 
 <section class="card">
   <h2>Източници</h2>
-  <ol class="small">{% for s, u in d.notes %}<li id="n{{ loop.index }}">{{ s }}{% if u %} · <a href="{{ u }}" target="_blank" rel="noopener">{{ u | truncate(70) }}</a>{% endif %}</li>{% endfor %}</ol>
+  <ol class="small">{% for s, u in d.notes %}<li id="n{{ loop.index }}">{{ s }}{% if u %} · <a href="{{ u }}" target="_blank" rel="noopener">{{ u }}</a>{% endif %}</li>{% endfor %}</ol>
 </section>
 {% endblock %}

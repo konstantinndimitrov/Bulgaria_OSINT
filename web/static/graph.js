@@ -9,7 +9,7 @@ function style() {
   return [
     { selector: "node", style: {
       label: "data(label)", color: css("--text"), "font-size": 11, "font-family": "IBM Plex Sans, sans-serif",
-      "text-valign": "bottom", "text-halign": "center", "text-margin-y": 6, "text-wrap": "ellipsis", "text-max-width": 150,
+      "text-valign": "bottom", "text-halign": "center", "text-margin-y": 6, "text-wrap": "wrap", "text-max-width": 150,
       "min-zoomed-font-size": 8, "text-background-color": bg, "text-background-opacity": 0.78, "text-background-padding": 2,
       "text-background-shape": "roundrectangle",
       width: "data(size)", height: "data(size)", "background-color": css("--person"),
@@ -31,7 +31,9 @@ function style() {
     ...Object.entries(g).map(([k, c]) => ({ selector: `edge[group = '${k}']`, style: { "line-color": c, "target-arrow-color": c } })),
     { selector: "edge[group = 'match']", style: { "line-style": "dotted", width: 2.2, "target-arrow-shape": "none" } },
     { selector: "edge[group = 'family']", style: { "line-style": "dashed", width: 1.8, "target-arrow-shape": "none" } },
-    { selector: "edge[confidence < 60]", style: { opacity: 0.45 } },
+    // ≈ връзките са по име: по-тънки и по-бледи, колкото по-несигурни са
+    { selector: "edge[cert = 'high'], edge[cert = 'mid'], edge[cert = 'low']", style: { width: 1.3, opacity: 0.6 } },
+    { selector: "edge[confidence < 60]", style: { width: 1, opacity: 0.4 } },
     { selector: "edge[until]", style: { "line-style": "dashed", opacity: 0.35 } },
     // надписът на връзката – само при посочване или избор: иначе графът е нечетим
     { selector: "edge.show, edge:selected", style: { label: "data(label)", opacity: 1, "z-index": 20 } },
@@ -51,6 +53,7 @@ function mergeEdges(elements) {
     m.data.parts.push(e.data);
     m.data.n += 1;
     if (!m.data.label.split(" · ").includes(e.data.label)) m.data.label += " · " + e.data.label;
+    if (e.data.cert === "exact") m.data.cert = "exact";  // поне една точна връзка: стилът е на точна
     if (!e.data.until) m.data.until = null;  // поне една действаща роля: връзката е действаща
   }
   for (const e of merged.values()) for (const id of [e.data.source, e.data.target]) deg.set(id, (deg.get(id) || 0) + 1);
@@ -163,6 +166,7 @@ function showEdge(edge, info) {
     <p class="small">${esc(edge.source().data("label"))} → ${esc(edge.target().data("label"))}</p>
     ${parts.map((d) => `<h3>${esc(d.label)}</h3>
       <p class="mono small">${esc(d.since || "?")} – ${esc(d.until || "действаща")}</p>
+      ${d.cert && d.cert !== "exact" ? `<p class="small warn-t">Връзка по име – основание: ${esc(d.basis)}</p>` : ""}
       ${d.note ? `<p class="small">${esc(d.note)}</p>` : ""}
       <p class="mono muted small">${esc(d.doc)}</p>`).join("")}`;
   $(".close", info).onclick = () => { info.hidden = true; };

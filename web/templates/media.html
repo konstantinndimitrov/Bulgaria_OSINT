@@ -7,7 +7,7 @@
 <table class="tbl">
   <thead><tr><th>Медия</th><th>Собственост по СЕМ</th><th>Флагове</th></tr></thead>
   {% for r in rows %}
-  <tr><td>{{ m.ent(r.id, r.name, 'company', r.score) }} {{ m.uic(r.id) }}</td><td class="small">{{ r.detail }}</td><td>{{ m.codes(r.codes) }}</td></tr>
+  <tr><td>{{ m.ent(r.id, r.name, 'company', r.score) }} {{ m.uic(r.id) }}</td><td class="small">{{ r.detail | links }}</td><td>{{ m.codes(r.codes) }}</td></tr>
   {% else %}<tr><td colspan="3" class="muted">Няма данни. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
 </table>
 {% endblock %}

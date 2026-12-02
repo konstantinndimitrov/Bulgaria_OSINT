@@ -16,12 +16,15 @@ use serde_json::{json, Map, Value as J};
 
 use crate::pages::param;
 use crate::req::detail;
+use crate::sources;
 use crate::{db, render, AppError, Page, State};
 
 type Out = Result<Response, AppError>;
 
-/// В публичен режим: без ≈ съвпаденията и роднините (хипотези за проверка, не факти).
-const HIDDEN_GROUPS: &[&str] = &["match", "family"];
+/// Без вход се виждат само точните връзки и ≈ с висока сигурност (labels::link_cert).
+fn strong(r: &Row) -> bool {
+    !s(r, "role").starts_with('≈') || r.get("confidence").and_then(J::as_f64).unwrap_or(0.0) >= bgosint_core::labels::STRONG
+}
 
 pub fn routes() -> Router<State> {
     Router::new()
@@ -42,6 +45,53 @@ fn today() -> String {
 
 fn q(c: &rusqlite::Connection, sql: &str, p: impl rusqlite::Params) -> anyhow::Result<J> {
     Ok(J::from(rows(c, sql, p)?.into_iter().map(J::Object).collect::<Vec<_>>()))
+}
+
+/// Договорите с анекси на обекта; всеки получава `notices` — всичките му анекси (една заявка за показаните редове).
+fn annexes(c: &rusqlite::Connection, id: &str) -> anyhow::Result<J> {
+    let mut list = rows(c, "SELECT a.*, CAST(round(100.0 * (a.final / a.original - 1)) AS INTEGER) pct,
+            (SELECT title FROM contracts WHERE notice = a.unp AND title IS NOT NULL LIMIT 1) title,
+            'https://app.eop.bg/today/' || (SELECT tender_id FROM cais_tenders t WHERE t.unp = a.unp) url
+          FROM contract_annexes a WHERE (a.winner_id = ?1 OR a.buyer_id = ?1) AND a.original > 0
+          ORDER BY a.final - a.original DESC LIMIT 100", [id])?;
+    let unps = J::from(list.iter().map(|r| r.get("unp").cloned().unwrap_or(J::Null)).collect::<Vec<_>>()).to_string();
+    let mut by: std::collections::HashMap<(String, String), Vec<J>> = Default::default();
+    for mut n in rows(c, "SELECT n.*, n.after - n.before diff, 'https://app.eop.bg/today/' || n.tender_id eop FROM annex_notices n
+                  WHERE n.unp IN (SELECT value FROM json_each(?1)) ORDER BY n.published, n.notice_id", [unps])? {
+        let ted = s(&n, "ted");
+        if let Some(num) = ted.split("TED:NOTICE:").nth(1).and_then(|r| r.split(':').next()) {
+            n.insert("pdf".into(), format!("https://ted.europa.eu/bg/notice/{num}/pdf").into());
+        }
+        by.entry((s(&n, "unp").into(), s(&n, "contract_no").into())).or_default().push(J::Object(n));
+    }
+    for r in &mut list {
+        let n = by.remove(&(s(r, "unp").into(), s(r, "contract_no").into())).unwrap_or_default();
+        r.insert("notices".into(), n.into());
+    }
+    Ok(J::from(list.into_iter().map(J::Object).collect::<Vec<_>>()))
+}
+
+/// Към датата на всеки спечелен договор: кои лица са собственици/управа (начало '' = неизвестно) и длъжността им тогава.
+fn at_date(c: &rusqlite::Connection, id: &str) -> anyhow::Result<J> {
+    use bgosint_core::procurement::{post_on, posts, HELD_ROLE};
+    let mut by = Map::new();
+    for r in rows(
+        c,
+        &format!(
+            "SELECT c.id k, l.src id, e.name, l.role, min(l.since) since,
+               (SELECT group_concat(DISTINCT p.post) FROM {} WHERE m.dst = l.src AND {}) post
+             FROM contracts c JOIN links l ON l.dst = c.winner_id AND {HELD_ROLE} AND l.since <= c.date AND (l.until IS NULL OR l.until > c.date)
+             JOIN entities e ON e.id = l.src
+             WHERE c.winner_id = ? AND c.date != '' GROUP BY c.id, l.src, l.role ORDER BY min(l.since) = '', e.name",
+            posts("JOIN"),
+            post_on("c.date")
+        ),
+        [id],
+    )? {
+        let k = s(&r, "k").to_string();
+        by.entry(k).or_insert_with(|| J::Array(vec![])).as_array_mut().map(|a| a.push(J::Object(r)));
+    }
+    Ok(J::Object(by))
 }
 
 fn one(c: &rusqlite::Connection, sql: &str, p: impl rusqlite::Params) -> anyhow::Result<J> {
@@ -68,11 +118,15 @@ async fn entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
                   WHERE l.src = ?1 OR l.dst = ?1 ORDER BY l.until IS NOT NULL, l.since DESC", [id])?,
         );
         x.insert("flags".into(), q(c, "SELECT * FROM flags WHERE entity_id=? ORDER BY weight DESC", [id])?);
+        x.insert("rates".into(), q(c, "SELECT * FROM flag_rates WHERE entity_id=?", [id])?);
         x.insert("tags".into(), q(c, "SELECT * FROM tags WHERE entity_id=?", [id])?);
         x.insert("events".into(), q(c, "SELECT * FROM events WHERE entity_id=? ORDER BY date DESC, rowid DESC LIMIT 300", [id])?);
         x.insert("won".into(), q(c, "SELECT * FROM contracts WHERE winner_id=? ORDER BY date DESC", [id])?);
+        x.insert("at_date".into(), at_date(c, id)?);
         x.insert("bought".into(), q(c, "SELECT * FROM contracts WHERE buyer_id=? ORDER BY date DESC LIMIT 300", [id])?);
-        x.insert("eu".into(), q(c, "SELECT * FROM eu_projects WHERE beneficiary_id=? ORDER BY start DESC", [id])?);
+        x.insert("annexes".into(), annexes(c, id)?);
+        x.insert("concessions".into(), q(c, "SELECT * FROM concessions WHERE company_id=? ORDER BY opened DESC", [id])?);
+        x.insert("eu".into(),q(c, "SELECT * FROM eu_projects WHERE beneficiary_id=? ORDER BY start DESC", [id])?);
         x.insert(
             "donated".into(),
             q(c, "SELECT d.* FROM donations d WHERE d.donor_id=?1 OR d.party_id=?1 OR d.donor_id IN
@@ -134,17 +188,28 @@ async fn entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
                   WHERE p.entity_id = ?1 OR p.entity_id IN (SELECT src FROM links WHERE dst = ?1
                   AND role LIKE '≈%' AND confidence >= 60) ORDER BY p.start", [id])?,
         );
+        // други лица със същото име (по нормализираното име): връзките по име може да са на различни хора
+        let same = "FROM entities WHERE kind = 'person' AND id != ?1 AND name_norm = (SELECT name_norm FROM entities WHERE id = ?1) AND name_norm != ''";
+        x.insert("namesakes".into(), q(c, &format!("SELECT id, name, source {same} LIMIT 5"), [id])?);
+        x.insert("namesake_n".into(), c.query_row(&format!("SELECT count(*) {same}"), [id], |r| r.get::<_, i64>(0))?.into());
+        x.insert("src_meta".into(), J::Object(bgosint_core::db::get_meta(c)?));
         // решенията за ≈ съвпаденията: само за журналисти (анонимните не виждат ≈ редове)
         let decisions = if anon { vec![] } else { rows(c, "SELECT ext_id, tr_id, status FROM match_decisions", [])? };
         Ok(Some((x, decisions)))
     })
     .await?;
     let Some((mut x, decisions)) = found else { return Ok(not_found()) };
+    let meta = x.remove("src_meta").and_then(|m| if let J::Object(m) = m { Some(m) } else { None }).unwrap_or_default();
+    for k in ["tags", "events", "positions"] {
+        sources::annotate(&mut x[k], &meta, |r| sources::eik_of(s(r, "entity_id")));
+    }
+    sources::annotate(&mut x["rows"], &meta, |r| sources::eik_of(if s(r, "dst").starts_with("c:") { s(r, "dst") } else { s(r, "src") }));
+    x["e"]["si"] = sources::info(&s(x["e"].as_object().unwrap(), "source"), &sources::eik_of(&eid), &meta);
     if anon {
         let keep = |k: &str, pred: &dyn Fn(&Row) -> bool| -> J {
             x[k].as_array().map_or(J::Array(vec![]), |a| a.iter().filter(|r| r.as_object().is_some_and(pred)).cloned().collect())
         };
-        let links = keep("rows", &|r| !s(r, "role").starts_with('≈'));
+        let links = keep("rows", &|r| strong(r));
         let positions = keep("positions", &|r| s(r, "entity_id") == eid);
         let donated = keep("donated", &|r| s(r, "donor_id") == eid || s(r, "party_id") == eid);
         let kpk: Vec<J> = x
@@ -162,7 +227,7 @@ async fn entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
             })
             .collect();
         for (k, v) in [
-            ("flags", json!([])), ("ring", J::Null), ("broker", J::Null), ("cases", json!([])), ("in_cases", json!([])),
+            ("cases", json!([])), ("in_cases", json!([])),
             ("rows", links), ("positions", positions), ("donated", donated), ("kpk_changes", kpk.into()),
         ] {
             x.insert(k.into(), v);
@@ -222,7 +287,7 @@ async fn life(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
                     [&eid],
                 )?;
                 if anon {
-                    links.retain(|r| !s(r, "role").starts_with('≈'));
+                    links.retain(strong);
                 }
                 let mut others: Vec<String> =
                     links.iter().flat_map(|r| [s(r, "src"), s(r, "dst")]).filter(|x| *x != eid).map(String::from).collect();
@@ -247,7 +312,7 @@ async fn life(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
     render(&st, &p, "life.html", context! { facts => Value::from_serialize(&shown), page, total => all.len(), more })
 }
 
-async fn api_entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
+async fn api_entity(S(st): S<State>, Path(eid): Path<String>) -> Out {
     let found = db(&st, move |c| {
         let Some(mut e) = graph::entities(c, std::slice::from_ref(&eid))?.shift_remove(&eid) else { return Ok(None) };
         let flags = q(c, "SELECT code, detail, weight FROM flags WHERE entity_id=?", [&eid])?;
@@ -257,11 +322,7 @@ async fn api_entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
         Ok(Some(e))
     })
     .await?;
-    let Some(mut e) = found else { return Ok(not_found()) };
-    if p.anon() {
-        e.insert("flags".into(), json!([]));
-        e.insert("score".into(), json!(0));
-    }
+    let Some(e) = found else { return Ok(not_found()) };
     Ok(Json(e).into_response())
 }
 
@@ -282,21 +343,23 @@ pub fn parse_groups(s: &str) -> Vec<&'static str> {
 async fn api_graph(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
     let depth = param!(p.int("depth", 1, 1, 3)) as usize;
     let date = param!(parse_date(&p.str("date")));
-    let mut gs = parse_groups(&p.str("groups"));
+    let gs = parse_groups(&p.str("groups"));
+    let eid_root = eid.clone();
     let anon = p.anon();
-    if anon {
-        gs.retain(|g| !HIDDEN_GROUPS.contains(g));
-        if gs.is_empty() {
-            gs = vec!["mgmt", "own"];
-        }
-    }
     let (mut elements, truncated) = db(&st, move |c| {
         let g = graph::subgraph(c, std::slice::from_ref(&eid), depth, date.as_deref(), &gs, 350)?;
         Ok((graph::to_cy(&g.entities, &g.edges, &[eid.as_str()]), g.truncated))
     })
     .await?;
     if anon {
-        elements.iter_mut().for_each(|el| el["data"]["score"] = 0.into());
+        // без вход: само ≈ връзки с висока сигурност; възлите, останали без връзка, също се махат
+        elements.retain(|el| !el["data"]["source"].is_string() || matches!(el["data"]["cert"].as_str(), None | Some("exact" | "confirmed" | "high")));
+        let linked: std::collections::HashSet<String> = elements
+            .iter()
+            .filter(|el| el["data"]["source"].is_string())
+            .flat_map(|el| [el["data"]["source"].as_str().unwrap_or("").to_string(), el["data"]["target"].as_str().unwrap_or("").to_string()])
+            .collect();
+        elements.retain(|el| el["data"]["source"].is_string() || linked.contains(el["data"]["id"].as_str().unwrap_or("")) || el["data"]["id"] == eid_root);
     }
     Ok(Json(json!({"elements": elements, "truncated": truncated})).into_response())
 }

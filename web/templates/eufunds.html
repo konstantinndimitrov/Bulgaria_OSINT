@@ -8,7 +8,7 @@
   <input name="q" value="{{ q }}" placeholder="Бенефициент, проект, програма или ЕИК" aria-label="Филтър">
   <select name="period" aria-label="Период"><option value="">всички периоди</option>
     {% for p in ['2014-2020', '2021-2027'] %}<option {{ 'selected' if period == p }}>{{ p }}</option>{% endfor %}</select>
-  {% if not anon() %}<label class="chk"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged }}> бенефициент с флагове</label>{% endif %}
+  <label class="chk"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged }}> бенефициент с флагове</label>
   <button>Филтрирай</button>
 </form>
 <div class="grid-side">
@@ -18,9 +18,9 @@
       <thead><tr><th>Начало</th><th>Бенефициент</th><th>Проект</th><th>Програма</th><th class="num">ЕС, €</th></tr></thead>
       {% for p in rows %}
       <tr><td class="mono">{{ p.start or '' }}</td><td>{{ m.ent(p.beneficiary_id, p.beneficiary_name, None, p.score) }}</td>
-        <td class="small">{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.name | truncate(100) }}</a>{% else %}{{ p.name | truncate(100) }}{% endif %}
+        <td class="small">{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}
           <div class="muted mono">{{ p.code }}</div></td>
-        <td class="small muted">{{ p.programme | truncate(60) }} · {{ p.fund }}</td><td class="num mono">{{ p.eu_budget | money }}</td></tr>
+        <td class="small muted">{{ p.programme }} · {{ p.fund }}</td><td class="num mono">{{ p.eu_budget | money }}</td></tr>
       {% else %}<tr><td colspan="5">Няма проекти. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
     </table>
     <p class="pager">{% if page > 1 %}<a href="{{ request.url.include_query_params(page=page - 1) }}">← назад</a>{% endif %}

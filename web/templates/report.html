@@ -38,7 +38,7 @@
 {% if rep.signals %}
 <section class="card">
   <h2>Сигнали</h2>
-  <table class="tbl">{% for s in rep.signals %}<tr><td>{{ s.name }}</td><td><span class="chip">{{ s.flag }}</span></td><td class="small">{{ s.detail }}</td></tr>{% endfor %}</table>
+  <table class="tbl">{% for s in rep.signals %}<tr><td>{{ s.name }}</td><td><span class="chip">{{ s.flag }}</span></td><td class="small">{{ s.detail | links }}</td></tr>{% endfor %}</table>
 </section>
 {% endif %}
 {% endblock %}

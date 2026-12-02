@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS cais_tenders(unp TEXT PRIMARY KEY, tender_id INTEGER)
 CREATE TABLE IF NOT EXISTS cais_contracts(unp TEXT, lot TEXT, contract_no TEXT, supplier_eik TEXT, buyer_eik TEXT,
   buyer_type TEXT, procedure TEXT, legal_basis TEXT, estimated REAL, value REAL, offers INTEGER, disqualified INTEGER,
   subcontractor_eik TEXT, eu_funded INTEGER, direct_award TEXT, date TEXT, PRIMARY KEY(unp, lot, contract_no, supplier_eik));
+CREATE TABLE IF NOT EXISTS annex_notices(notice_id INTEGER PRIMARY KEY, unp TEXT, contract_no TEXT, lot TEXT, published TEXT, before REAL,
+  after REAL, reason TEXT, description TEXT, ted TEXT, tender_id INTEGER);
+CREATE INDEX IF NOT EXISTS annex_notices_unp ON annex_notices(unp, contract_no);
 CREATE TABLE IF NOT EXISTS cais_annexes(unp TEXT, contract_no TEXT, before REAL, after REAL, published TEXT,
   PRIMARY KEY(unp, contract_no, published));
 -- частни бенефициенти по еврофондове: изборът им на доставчик (ИСУН) не е обществена поръчка по ЗОП
@@ -89,6 +92,11 @@ CREATE INDEX IF NOT EXISTS events_entity ON events(entity_id, date);
 CREATE INDEX IF NOT EXISTS events_date ON events(date);  -- „последни промени“ на таблото
 CREATE TABLE IF NOT EXISTS flags(entity_id TEXT, code TEXT, detail TEXT, weight INTEGER);
 CREATE INDEX IF NOT EXISTS flags_entity ON flags(entity_id);
+-- база за флаговете-проценти (baselines.rs): същият дял за сектора (CPV раздел), възложителя, всички ('all', '')
+CREATE TABLE IF NOT EXISTS flag_baselines(code TEXT, scope TEXT, key TEXT, rate REAL, n INTEGER, PRIMARY KEY(code, scope, key));
+-- обектът срещу базата за всеки вдигнат флаг-процент (за стълбчетата); buyer е [[id|име]] или описание
+CREATE TABLE IF NOT EXISTS flag_rates(entity_id TEXT, code TEXT, rate REAL, n INTEGER, sector TEXT, sector_rate REAL,
+  buyer TEXT, buyer_rate REAL, PRIMARY KEY(entity_id, code));
 CREATE TABLE IF NOT EXISTS rings(ring_id INTEGER, entity_id TEXT);
 CREATE INDEX IF NOT EXISTS rings_ring ON rings(ring_id);
 CREATE INDEX IF NOT EXISTS rings_entity ON rings(entity_id);
@@ -121,3 +129,13 @@ CREATE TABLE IF NOT EXISTS financials(company_id TEXT, year TEXT, revenue REAL, 
   evidence TEXT, docs TEXT, note TEXT, fetched TEXT, PRIMARY KEY(company_id, year));
 CREATE TABLE IF NOT EXISTS lead_dismissals(lead_key TEXT PRIMARY KEY, reason TEXT NOT NULL, user TEXT, at TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, text, tokenize='trigram');
+-- анексите на договор от ЦАИС ЕОП (cais_annexes), свързани с изпълнителя и възложителя по ЕИК: първа и последна стойност
+CREATE TABLE IF NOT EXISTS contract_annexes(unp TEXT, contract_no TEXT, winner_id TEXT, buyer_id TEXT, original REAL,
+  final REAL, annexes INTEGER, last TEXT, PRIMARY KEY(unp, contract_no, winner_id));
+CREATE INDEX IF NOT EXISTS contract_annexes_winner ON contract_annexes(winner_id);
+CREATE INDEX IF NOT EXISTS contract_annexes_buyer ON contract_annexes(buyer_id);
+-- Национален концесионен регистър (nkr.government.bg, публичен CSV); фирмата е по еднозначно име, регистърът не дава ЕИК
+CREATE TABLE IF NOT EXISTS concessions(id TEXT PRIMARY KEY, opened TEXT, procedure TEXT, status TEXT, threshold TEXT,
+  name TEXT, kind TEXT, subject TEXT, grantor TEXT, joint TEXT, concessionaire TEXT, company_id TEXT, place TEXT,
+  signed TEXT, starts TEXT, ends TEXT);
+CREATE INDEX IF NOT EXISTS concessions_company ON concessions(company_id);

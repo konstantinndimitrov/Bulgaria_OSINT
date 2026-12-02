@@ -12,7 +12,7 @@ use crate::labels::{flag_name, level_name, CONTRACT_ROLE, MATCH_ROLE, OFFSHORE_C
 use crate::leads::{PARENT_ROLE, SIBLING_ROLE};
 use crate::names::{core_name, norm};
 use crate::util::{commas, f, py, s, take};
-use crate::{matching, procurement, risk, rows, schemes};
+use crate::{baselines, matching, procurement, risk, rows, schemes};
 
 const MASS_ADDRESS: i64 = 25; // фирми на един адрес
 const MANY_ROLES: i64 = 20; // действащи роли на едно лице
@@ -240,10 +240,8 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         add(conn, s(&r, "dst"), "owner_churn", &format!("нов собственик на {} различни дати в рамките на година", py(r.get("n"))), 2)?;
     }
     // поръчки
-    for r in rows(conn, "SELECT winner_id, count(*) n, sum(value) v FROM public_contracts WHERE bids = 1 GROUP BY winner_id", [])? {
-        let n = f(&r, "n") as i64;
-        add(conn, s(&r, "winner_id"), "single_bid", &format!("{n} поръчки с една оферта, {} EUR", commas(f(&r, "v"))), 2 + (n >= 3) as i64)?;
-    }
+    baselines::build(conn)?;
+    baselines::single_bid(conn)?;
     for r in rows(
         conn,
         "SELECT c.winner_id, min(c.date) d, e.registered FROM public_contracts c JOIN entities e ON e.id = c.winner_id
@@ -545,7 +543,7 @@ mod tests {
         refresh_flags(&c).unwrap();
         let codes: Vec<String> = c.prepare("SELECT code FROM flags WHERE entity_id='c:1' ORDER BY code").unwrap()
             .query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
-        assert_eq!(codes, ["new_winner", "owner_before_win", "single_bid"]);
+        assert_eq!(codes, ["new_winner", "owner_before_win"]); // една поръчка с една оферта не е дял: под 3 поръчки няма single_bid
         let rel: i64 = c.query_row("SELECT count(*) FROM links WHERE source='анализ на имената'", [], |r| r.get(0)).unwrap();
         assert_eq!(rel, 1);
         let rings: i64 = c.query_row("SELECT count(*) FROM ring_info", [], |r| r.get(0)).unwrap();
