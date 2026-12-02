@@ -1,6 +1,6 @@
 <div align="center">
 
-# bgosint
+# Bulgaria OSINT
 
 **Open-data investigation platform for Bulgarian companies, public money and political influence**
 
