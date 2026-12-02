@@ -8,6 +8,7 @@ pub(crate) mod entity;
 mod journalist;
 mod pages;
 mod req;
+mod review;
 pub(crate) mod sources;
 pub(crate) mod viz;
 
@@ -92,6 +93,7 @@ pub fn app(cfg: &Config) -> Result<Router> {
         .merge(cases::routes())
         .merge(docs::routes())
         .merge(viz::routes())
+        .merge(review::routes())
         .nest_service("/static", ServeDir::new(cfg.web_dir.join("static")))
         .layer(axum::middleware::from_fn(cache_static))
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth::middleware))

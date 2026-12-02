@@ -16,6 +16,7 @@ pub mod names;
 pub mod nlp;
 pub mod procurement;
 pub mod report;
+pub mod review;
 pub mod rings;
 pub mod risk;
 pub mod schemes;

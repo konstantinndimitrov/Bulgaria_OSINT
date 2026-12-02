@@ -97,6 +97,10 @@ CREATE TABLE IF NOT EXISTS flag_baselines(code TEXT, scope TEXT, key TEXT, rate 
 -- обектът срещу базата за всеки вдигнат флаг-процент (за стълбчетата); buyer е [[id|име]] или описание
 CREATE TABLE IF NOT EXISTS flag_rates(entity_id TEXT, code TEXT, rate REAL, n INTEGER, sector TEXT, sector_rate REAL,
   buyer TEXT, buyer_rate REAL, PRIMARY KEY(entity_id, code));
+-- проверка на флаговете (review.rs): извадка за ръчна проверка и решенията (важи последното за обект и флаг)
+CREATE TABLE IF NOT EXISTS flag_samples(code TEXT, entity_id TEXT, kind TEXT, PRIMARY KEY(code, entity_id));
+CREATE TABLE IF NOT EXISTS flag_reviews(entity_id TEXT, code TEXT, verdict TEXT NOT NULL CHECK(verdict IN ('true', 'false', 'unclear')),
+  note TEXT, user TEXT, at TEXT, PRIMARY KEY(entity_id, code));
 CREATE TABLE IF NOT EXISTS rings(ring_id INTEGER, entity_id TEXT);
 CREATE INDEX IF NOT EXISTS rings_ring ON rings(ring_id);
 CREATE INDEX IF NOT EXISTS rings_entity ON rings(entity_id);

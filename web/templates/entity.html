@@ -8,7 +8,7 @@
     <p class="chips">
       {% for t in tags %}<span class="chip t-{{ t.tag | replace(' ', '-') }}" title="{{ t.source }}">{{ t.tag }}{% if t.detail %}: {{ t.detail }}{% endif %}{{ m.src(t.si) }}</span>{% endfor %}
       {% for f in flags %}<details class="flagpop"><summary class="chip f-{{ f.code }}">⚑ {{ FLAG_SHORT.get(f.code, f.code) }}</summary>
-        <div class="flagpop-body"><b>{{ FLAG_NAMES.get(f.code, f.code) }}</b><span class="mono small">тегло {{ f.weight }}</span>
+        <div class="flagpop-body"><b>{{ FLAG_NAMES.get(f.code, f.code) }}</b><span class="mono small">тегло {{ f.weight }}</span> <a class="small" href="/methodology#{{ f.code }}">как се смята</a>
           <ul>{% for d in f.detail.split(',') if d.strip() %}<li>{{ d.strip() | links }}</li>{% endfor %}</ul>{{ m.baseline(rates | selectattr('code', 'equalto', f.code) | first) }}</div></details>{% endfor %}
     </p>
   </div>
@@ -265,7 +265,7 @@
 {% if flags %}
 <section id="flags-tab" class="tab">
   <table class="tbl"><thead><tr><th>Флаг</th><th>Подробности</th><th class="num">Тегло</th></tr></thead>
-    {% for f in flags %}<tr><td><span class="chip f-{{ f.code }}">{{ FLAG_NAMES.get(f.code, f.code) }}</span></td><td>{{ f.detail | links }}{{ m.baseline(rates | selectattr('code', 'equalto', f.code) | first) }}</td><td class="num">{{ f.weight }}</td></tr>{% endfor %}
+    {% for f in flags %}<tr><td><span class="chip f-{{ f.code }}">{{ FLAG_NAMES.get(f.code, f.code) }}</span> <a class="small" href="/methodology#{{ f.code }}">как се смята</a></td><td>{{ f.detail | links }}{{ m.baseline(rates | selectattr('code', 'equalto', f.code) | first) }}</td><td class="num">{{ f.weight }}</td></tr>{% endfor %}
   </table>
   <p class="muted small">Флаговете са автоматичен сигнал за проверка, не доказателство за нарушение.</p>
 </section>

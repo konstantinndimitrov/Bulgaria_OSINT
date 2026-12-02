@@ -33,6 +33,13 @@ enum Cmd {
     Analyze,
     /// само флаговете (както след решение на журналист): без роднините и обръчите
     Flags,
+    /// извадка за ръчна проверка на флаговете (/validate): 20 случайни с фиксирано начало + 5 с най-висок риск на флаг
+    Sample {
+        /// кодове на флагове; без тях – първите осем (single_bid, single_bid_pair, concentration...)
+        codes: Vec<String>,
+        #[arg(long, default_value_t = bgosint_core::review::SEED)]
+        seed: u64,
+    },
     /// внася източник: annexes (анекси от ЦАИС ЕОП, след `python -m bgosint eop`), concessions (НКР)
     Import {
         #[arg(value_enum)]
@@ -73,6 +80,14 @@ async fn main() -> Result<()> {
             let t = std::time::Instant::now();
             bgosint_core::analysis::refresh_flags(&conn)?;
             eprintln!("флагове: {:.0} s", t.elapsed().as_secs_f64());
+            Ok(())
+        }
+        Cmd::Sample { codes, seed } => {
+            let conn = bgosint_core::connect(&cli.db)?;
+            let codes: Vec<&str> = if codes.is_empty() { bgosint_core::review::FIRST.to_vec() } else { codes.iter().map(String::as_str).collect() };
+            for (code, n) in bgosint_core::review::sample(&conn, &codes, bgosint_core::review::RANDOM, bgosint_core::review::TOP, seed)? {
+                eprintln!("{code}: {n} случая");
+            }
             Ok(())
         }
         Cmd::Import { source } => {
