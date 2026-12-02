@@ -2,7 +2,7 @@
 
 # Bulgaria OSINT
 
-**Open-data investigation platform for Bulgarian companies, public money and political influence**
+**Платформа за разследвания по открити данни: фирми, публични пари и политическо влияние в България**
 
 ![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)
 ![axum](https://img.shields.io/badge/web-axum-blue)
@@ -10,83 +10,83 @@
 
 </div>
 
-bgosint links the Commercial Register, public procurement, EU funds, asset declarations and party donations into one
-graph of people and companies. It runs a red-flag analysis on top of that graph and serves the results as a fast web
-application for journalists and researchers.
+bgosint свързва Търговския регистър, обществените поръчки, еврофондовете, имуществените декларации и партийните
+дарения в един граф от лица и фирми. Върху него прави анализ за червени флагове и показва резултатите в бързо уеб
+приложение за журналисти и изследователи.
 
 ---
 
-## Features
+## Възможности
 
 | | |
 |---|---|
-| **Entity profiles** | Companies and persons with roles, ownership, contracts, EU projects, donations and public posts |
-| **Relationship graph** | Interactive network, shortest path between any two entities, detection of company rings |
-| **Red flags** | Single-bid contracts, bid rotation, cover bidding, buyer concentration, contract overruns via annexes, conflicts of interest |
-| **Procurement** | Contracts, annexes with links to TED and ЦАИС ЕОП notices, concessions, buyer–supplier heatmap |
-| **Charts** | Money flows, spending over time, contracts vs. legal thresholds, flags by type |
-| **Investigation workspace** | Cases with hypotheses, notes, evidence, uploaded documents (OCR) and right-of-reply tracking |
-| **Public and private modes** | Anonymous visitors see public pages only; journalist accounts unlock the workspace |
+| **Профили** | Фирми и лица с роли, собственост, договори, европроекти, дарения и публични длъжности |
+| **Граф на връзките** | Интерактивна мрежа, най-кратък път между два обекта, откриване на обръчи от фирми |
+| **Червени флагове** | Една оферта, ротация на победители, прикриващи оферти, концентрация при възложител, оскъпяване с анекси, конфликт на интереси |
+| **Обществени поръчки** | Договори, анекси с линкове към ТЕД и ЦАИС ЕОП, концесии, heatmap възложител – изпълнител |
+| **Графики** | Парични потоци, разходи във времето, договори спрямо праговете в закона, флагове по вид |
+| **Работно място за разследване** | Казуси с хипотези, бележки, доказателства, качени документи (OCR) и проследяване на правото на отговор |
+| **Публичен и вътрешен режим** | Анонимните посетители виждат само публичните страници; журналистическите профили отключват работното място |
 
-## Data sources
+## Източници на данни
 
-All data comes from official Bulgarian and EU **open data**:
+Всички данни са от официални български и европейски **открити данни**:
 
-- **Търговски регистър**: companies, owners, managers and their history
-- **ЦАИС ЕОП**: public procurement contracts, annexes and notices
-- **TED**: EU procurement notices
-- **ИСУН**: EU-funded projects
-- **Сметна палата**: party donations and asset declarations
-- **ЦИК / Parliament**: elected officials and their posts
+- **Търговски регистър**: фирми, собственици, управители и тяхната история
+- **ЦАИС ЕОП**: договори, анекси и обявления по обществени поръчки
+- **TED**: европейски обявления за обществени поръчки
+- **ИСУН**: проекти с европейско финансиране
+- **Сметна палата**: партийни дарения и имуществени декларации
+- **ЦИК / Народно събрание**: избрани лица и техните длъжности
 
-> Personal identification numbers (ЕГН) are never derived, stored or displayed. Matches between sources that rely on
-> names only are marked as approximate.
+> ЕГН никога не се извлича, съхранява или показва. Съвпаденията между източници, които се основават само на име, са
+> отбелязани като приблизителни.
 
-## Architecture
+## Структура
 
 ```
 crates/
-├── core     database, name matching, graph, red-flag analysis (analysis, procurement, schemes, rings, risk)
-├── ingest   open-data importers, OCR of PDFs (pdfium + Tesseract), financial statements
-├── web      axum server: public and journalist pages, JSON charts API
-└── cli      the `bgosint` command
+├── core     база данни, съпоставяне на имена, граф, анализ за флагове (analysis, procurement, schemes, rings, risk)
+├── ingest   вносители на открити данни, OCR на PDF (pdfium + Tesseract), финансови отчети
+├── web      axum сървър: публични и журналистически страници, JSON API за графиките
+└── cli      командата `bgosint`
 web/
-├── templates   Jinja templates (minijinja)
-└── static      CSS and JavaScript
+├── templates   Jinja шаблони (minijinja)
+└── static      CSS и JavaScript
 ```
 
-## Getting started
+## Стартиране
 
-**Requirements:** Rust (stable), an existing `bgosint` SQLite database, and optionally `pdfium.dll` and Tesseract for OCR.
+**Нужни са:** Rust (stable), готова SQLite база на `bgosint` и по желание `pdfium.dll` и Tesseract за OCR.
 
 ```bash
 cargo build --release
-cargo test                      # the OCR test needs BGOSINT_PDFIUM
+cargo test                      # тестът за OCR иска BGOSINT_PDFIUM
 ```
 
 ```bash
 bgosint serve --addr 127.0.0.1:8001 [--public] [--web web]
-bgosint adduser <name>          # journalist account (password ≥ 10 characters)
-bgosint analyze                 # full analysis: identities, flags, rings
-bgosint flags                   # recompute red flags only
-bgosint --help                  # all commands, including data imports
+bgosint adduser <име>           # журналистически профил (парола от поне 10 знака)
+bgosint analyze                 # пълен анализ: самоличности, флагове, обръчи
+bgosint flags                   # само преизчисляване на флаговете
+bgosint --help                  # всички команди, включително внос на данни
 ```
 
-On Windows, `start_public.cmd` starts the server in public mode with the bundled `web` folder.
+На Windows `start_public.cmd` пуска сървъра в публичен режим с папката `web` от хранилището.
 
-### Configuration
+### Настройки
 
-| Variable | Purpose |
+| Променлива | Предназначение |
 |---|---|
-| `BGOSINT_DB` | Path to the SQLite database |
-| `BGOSINT_WEB` | Folder with `templates` and `static` (default: `web`) |
-| `BGOSINT_PUBLIC` | `1` = public mode |
-| `BGOSINT_PDFIUM` | Path to `pdfium.dll` (default: next to the executable) |
-| `BGOSINT_TESSERACT`, `BGOSINT_TESSDATA` | Tesseract executable and language data |
+| `BGOSINT_DB` | Път до SQLite базата |
+| `BGOSINT_WEB` | Папка с `templates` и `static` (по подразбиране: `web`) |
+| `BGOSINT_PUBLIC` | `1` = публичен режим |
+| `BGOSINT_PDFIUM` | Път до `pdfium.dll` (по подразбиране: до изпълнимия файл) |
+| `BGOSINT_TESSERACT`, `BGOSINT_TESSDATA` | Изпълнимият файл на Tesseract и езиковите данни |
 
-The database is not part of this repository.
+Базата данни не е част от хранилището.
 
-## Responsible use
+## Отговорна употреба
 
-Red flags are **leads, not proof**. Every finding should be checked against the primary source, and the people or
-companies concerned should be given the right to reply before publication.
+Червените флагове са **следи, а не доказателства**. Всяка находка трябва да се провери в първоизточника, а засегнатите
+лица и фирми трябва да получат право на отговор преди публикуване.
