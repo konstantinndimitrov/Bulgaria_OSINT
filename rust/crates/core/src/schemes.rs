@@ -13,7 +13,7 @@ use crate::declarations::{self, surname, Filter};
 use crate::labels::{MATCH_ROLE, STRONG};
 use crate::matching::party_key;
 use crate::names::{core_name, norm};
-use crate::util::{commas, f, is_null, py, s, take};
+use crate::util::{f, is_null, py, s, take};
 use crate::{rows, Row};
 
 const BGN: f64 = 1.95583;
@@ -104,13 +104,13 @@ fn own_institution(conn: &Connection) -> Result<()> {
                 inst_n.chars().count() >= 12 && norm(buyer).contains(&inst_n)
             };
             if hit {
-                let before = if f(&k, "before") != 0.0 { format!("; още {} преди мандата (не се броят)", py(k.get("before"))) } else { String::new() };
+                let before = if f(&k, "before") != 0.0 { format!(", още {} преди мандата (не се броят)", py(k.get("before"))) } else { String::new() };
                 add(
                     conn,
                     s(&r, "cid"),
                     "own_institution",
                     &format!(
-                        "{} ({head}) е декларирал(а) пред КПК {} във фирмата; {} поръчки за {} от {} по време на мандата ({}–{}){before}",
+                        "{} ({head}) е декларирал(а) пред КПК {} във фирмата, {} поръчки за {} от {} по време на мандата между {} и {}{before}",
                         py(r.get("name")),
                         s(&r, "role").replace(" (КПК)", ""),
                         py(k.get("n")),
@@ -180,12 +180,12 @@ fn parked_ownership(conn: &Connection) -> Result<()> {
                 continue;
             }
             let pol = political.contains(&norm(a));
-            let extra = if pol { format!("; {a} е политически ангажиран(а) (≈ по име)") } else { String::new() };
+            let extra = if pol { format!(", {a} е политически ангажиран(а) (≈ по име)") } else { String::new() };
             add(
                 conn,
                 &cid,
                 "parked_ownership",
-                &format!("{a} прехвърля дяла на {b} ({d1}) и го получава обратно ({back}); междувременно {n} поръчки за {}{extra}", money(v.unwrap_or(0.0))),
+                &format!("{a} прехвърля дяла на {b} ({d1}) и го получава обратно ({back}), междувременно {n} поръчки за {}{extra}", money(v.unwrap_or(0.0))),
                 if pol { 4 } else { 3 },
             )?;
         }
@@ -255,12 +255,12 @@ fn split_threshold(conn: &Connection) -> Result<()> {
                 &winner,
                 "split_threshold",
                 &format!(
-                    "{n} отделни поръчки от {} за една година ({} – {}), всяка малко под прага {} ({} лв.); общо {}",
+                    "{n} отделни поръчки от {} за една година, между {} и {}, всяка малко под прага {} ({} лв.), общо {}",
                     best[0].3,
                     take(&best[0].0, 10),
                     take(&best[best.len() - 1].0, 10),
                     money(t),
-                    commas(t * BGN),
+                    crate::util::money(t * BGN),
                     money(best.iter().map(|x| x.2).sum())
                 ),
                 3,
@@ -309,7 +309,7 @@ fn donation_to_ruling(conn: &Connection) -> Result<()> {
                     s(&r, "cid"),
                     "donation_to_ruling",
                     &format!(
-                        "{} дарява {} на {} ({}); после {} поръчки за {} от {}, чийто кмет ({}) е от {}; дарителят е свързан с фирмата по име (≈)",
+                        "{} дарява {} на {} ({}), после {} поръчки за {} от {}, чийто кмет ({}) е от {}, дарителят е свързан с фирмата по име (≈)",
                         py(r.get("donor_name")),
                         money(f(&r, "amt")),
                         py(r.get("party")),
@@ -332,14 +332,14 @@ fn kpk_stake_relative(conn: &Connection) -> Result<()> {
     for ch in declarations::changes(conn, Filter::All)? {
         let st = |k: &str| ch[k].as_str().unwrap_or("").to_string();
         for o in ch["relative"].as_array().into_iter().flatten() {
-            let when = if ch["year_from"].is_null() { st("year") } else { format!("{} → {}", st("year_from"), st("year")) };
+            let when = if ch["year_from"].is_null() { format!("за {} година", st("year")) } else { format!("от {} до {} година", st("year_from"), st("year")) };
             let since = o["since"].as_str().filter(|x| !x.is_empty()).map_or(String::new(), |x| format!(" (от {})", take(x, 10)));
             add(
                 conn,
                 &st("company_id"),
                 "kpk_stake_relative",
                 &format!(
-                    "{} ({} в декларацията пред КПК, {when}; деклариран притежател {}); сега в ТР {} е {}{since} – същата фамилия, възможен роднина (≈ само по име)",
+                    "{} ({} в декларацията пред КПК {when}), деклариран притежател {}, сега в ТР {} е {}{since}, същата фамилия, възможен роднина (≈ само по име)",
                     st("official"),
                     st("kind"),
                     py(ch.get("holder")),
@@ -368,16 +368,16 @@ pub fn small_staff(conn: &Connection, add: &mut dyn FnMut(&str, &str, &str, i64)
         }
         let employees = fin.get("employees").and_then(|e| e.as_i64());
         let why = if f(&fin, "no_activity") != 0.0 {
-            "декларация, че фирмата не е извършвала дейност".to_string()
+            "декларирана липса на дейност".to_string()
         } else if !is_null(&fin, "employees") && employees.is_some_and(|e| e <= SMALL_STAFF_MAX) {
             format!("{} служители", employees.unwrap_or(0))
         } else {
-            "нула разходи за персонал".to_string()
+            "нулеви разходи за персонал".to_string()
         };
         add(
             s(&fin, "company_id"),
             "small_staff",
-            &format!("годишен отчет за {y}: {why} (извлечено автоматично, проверете документа); {n} поръчки за {} през {y}–{}", money(v), y + 1),
+            &format!("годишният отчет за {y} показва {why}, данните са извлечени автоматично, проверете документа, {n} поръчки за {} през {y} и {}", money(v), y + 1),
             3,
         )?;
     }
@@ -404,7 +404,7 @@ mod tests {
         .unwrap();
         refresh_small_staff(&c).unwrap();
         let d: String = c.query_row("SELECT detail FROM flags WHERE code='small_staff'", [], |r| r.get(0)).unwrap();
-        assert_eq!(d, "годишен отчет за 2024: нула разходи за персонал (извлечено автоматично, проверете документа); 1 поръчки за 250 000 € през 2024–2025");
+        assert_eq!(d, "годишният отчет за 2024 показва нулеви разходи за персонал, данните са извлечени автоматично, проверете документа, 1 поръчки за 250 000 € през 2024 и 2025");
         assert_eq!(municipality_of("ОБЩИНА СМОЛЯН").as_deref(), Some("смолян"));
         assert_eq!(municipality_of("СТОЛИЧНА ОБЩИНА").as_deref(), Some("столична"));
     }

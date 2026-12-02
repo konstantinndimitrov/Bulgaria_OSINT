@@ -7,7 +7,7 @@
   <div class="panel"><div class="graph-wrap"><div id="graph"></div><aside id="node-info" class="node-info" hidden></aside></div>{{ m.legend() }}</div>
   <section class="card scroll">
     {% if brokers %}<h2>Посредници</h2>
-    <p class="muted small">Лица, през които минават най-много пътища в обръча. „Ключово“ = без него обръчът се разпада на части.</p>
+    <p class="muted small">Лицата, през които минават най-много пътища в обръча. „Ключово“ е лице, без което обръчът се разпада на части.</p>
     <table class="tbl">{% for b in brokers %}<tr><td>{{ m.ent(b.entity_id, b.name, 'person') }}{% if b.articulation %} <span class="chip">ключово</span>{% endif %}</td>
       <td class="num mono">{{ b.score }}</td></tr>{% endfor %}</table>{% endif %}
     <h2>Членове</h2>

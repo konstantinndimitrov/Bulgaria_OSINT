@@ -133,7 +133,7 @@ fn build(conn: &Connection, st: &Story, eid: &str, flags: &[Flag]) -> Result<Opt
         return Ok(None);
     }
     let Some(e) = rows(conn, "SELECT id, name, kind FROM entities WHERE id=?", [eid])?.into_iter().next() else { return Ok(None) };
-    let why = flags.iter().take(2).map(|(c, d, _)| format!("{} ({})", lower_first(&flag_name(c)), short(d, 90))).collect::<Vec<_>>().join("; ");
+    let why = flags.iter().take(2).map(|(c, d, _)| format!("{} ({})", lower_first(&flag_name(c)), short(d, 90))).collect::<Vec<_>>().join(" и ");
     let got = if amount != 0.0 { format!(" (получава {} от {kind})", money(amount)) } else { String::new() };
     let subj = if s(&e, "kind") == "company" { format!("Фирмата „{}“", s(&e, "name")) } else { py(e.get("name")) };
     let key = format!("{}:{eid}", st.key);
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(ls[0]["key"], "fast_money:c:1");
         assert_eq!(
             ls[0]["sentence"],
-            "Фирмата „ДАРК ФОРЕСТ“ получава 250 000 € от обществени поръчки скоро след създаването си или след смяна на собственика: нова фирма печели поръчка (учредена 2024-01-01, поръчка 2024-03-01)."
+            "Фирмата „ДАРК ФОРЕСТ“ получава 250 000 € от обществени поръчки скоро след създаването си или след смяна на собственика. Основанието е нова фирма печели поръчка (учредена 2024-01-01, поръчка 2024-03-01)."
         );
         dismiss(&c, "fast_money:c:1", "проверено", "ана").unwrap();
         assert!(generate(&c, "", 30, false).unwrap().is_empty());

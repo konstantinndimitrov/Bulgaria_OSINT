@@ -47,7 +47,7 @@ pub async fn upload(S(st): S<State>, mut form: Multipart) -> Out {
     let n = name.clone();
     let (text, note) = match tokio::task::spawn_blocking(move || ocr::extract(&n, &data, ocr::MAX_OCR_PAGES, None)).await? {
         Ok(r) => r,
-        Err(e) => return Ok(detail(StatusCode::BAD_REQUEST, format!("Файлът не може да се прочете: {e}"))),
+        Err(e) => return Ok(detail(StatusCode::BAD_REQUEST, format!("Файлът не може да се прочете. {e}"))),
     };
     let cid: Option<i64> = case_id.parse().ok().filter(|_| !case_id.is_empty() && case_id.bytes().all(|b| b.is_ascii_digit()));
     let did = db(&st, move |c| {
@@ -110,6 +110,6 @@ pub async fn fetch_financials(st: &State, eid: &str) -> Out {
     match res {
         Ok(found) => Ok(Redirect::to(&format!("/e/{eid}?fin={}#fin", if found { "ok" } else { "none" })).into_response()),
         // мрежа, повреден PDF, OCR: показваме грешката, не я крием
-        Err(e) => Ok(detail(StatusCode::BAD_GATEWAY, format!("Отчетът не можа да се свали или прочете: {e}"))),
+        Err(e) => Ok(detail(StatusCode::BAD_GATEWAY, format!("Отчетът не можа да се свали или прочете. {e}"))),
     }
 }

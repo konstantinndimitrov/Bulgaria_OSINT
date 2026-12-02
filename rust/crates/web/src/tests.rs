@@ -327,7 +327,7 @@ async fn namesake_warning_and_cert_badges() {
     assert!(html.contains("Има 1 друго лице със същото име") && html.contains("/e/p%3A2"), "{html}");
     assert!(html.contains("≈ средна") && html.contains("✓ същото име; – няма град") && html.contains(">точно<"), "{html}");
     let (_, html) = get(&app, "/path?a=p:2&b=p:1&groups=match", None).await;
-    assert!(html.contains("Най-слабо звено") && html.contains("≈ средна"), "{html}");
+    assert!(html.contains("Най-слабото звено") && html.contains("≈ средна"), "{html}");
 }
 
 #[tokio::test]
@@ -382,13 +382,13 @@ async fn flag_baseline_bars() {
     let c = bgosint_core::connect(&dir.path().join("t.db")).unwrap();
     c.execute_batch(
         "INSERT INTO flags VALUES('c:206111111', 'single_bid', '3 от 4 поръчки с една оферта (75%)', 3);
-         INSERT INTO flag_rates VALUES('c:206111111', 'single_bid', 0.75, 4, 'CPV 45 – строителство', 0.16, 'нейните възложители', 0.2);",
+         INSERT INTO flag_rates VALUES('c:206111111', 'single_bid', 0.75, 4, 'строителство (CPV 45)', 0.16, 'нейните възложители', 0.2);",
     )
     .unwrap();
     for uri in ["/e/c:206111111", "/flags?code=single_bid"] /* /flags без код е вече в кеша от setup */ {
         let (s, html) = get(&app, uri, None).await;
         assert_eq!(s, StatusCode::OK);
-        assert!(html.contains("средно за сектора") && html.contains("CPV 45 – строителство") && html.contains("Защо е вдигнат"), "{uri}");
+        assert!(html.contains("средно за сектора") && html.contains("строителство (CPV 45)") && html.contains("Флагът е вдигнат"), "{uri}");
         assert!(html.contains(">75%<") && html.contains(">16%<") && html.contains("тежи повече"), "{uri}");
     }
 }

@@ -183,7 +183,7 @@ pub fn build(conn: &Connection, cid: i64, today: &str) -> Result<Option<Value>> 
                     checked.push(json!({"text": format!("{who} са едно и също лице"), "how": how, "when": d["decided"], "ref": notes.note(&src, None)}));
                 }
                 None => unverified.push(format!(
-                    "{who} може да са едно лице (съвпадение по име, {}): не е потвърдено.",
+                    "{who} може да са едно лице (съвпадение по име, {}). Не е потвърдено.",
                     level_name(f(r, "confidence"))
                 )),
                 _ => {}
@@ -301,7 +301,7 @@ pub fn markdown(d: &Value) -> String {
     }
     if !arr("checked").is_empty() {
         lines.extend(["## Проверено от редакцията".into(), String::new()]);
-        lines.extend(arr("checked").iter().map(|c| format!("- {} (как: {}){}", st(c, "text"), st(c, "how"), sup(&c["ref"]))));
+        lines.extend(arr("checked").iter().map(|c| format!("- {} ({}){}", st(c, "text"), st(c, "how"), sup(&c["ref"]))));
         lines.push(String::new());
     }
     if !arr("answers").is_empty() {
@@ -310,9 +310,9 @@ pub fn markdown(d: &Value) -> String {
         lines.push(String::new());
     }
     if !arr("unverified").is_empty() || !arr("questions").is_empty() {
-        lines.extend(["## Непроверено: не за публикуване".into(), String::new()]);
+        lines.extend(["## Непроверено, не за публикуване".into(), String::new()]);
         lines.extend(arr("unverified").iter().map(|u| format!("- {}", u.as_str().unwrap_or(""))));
-        lines.extend(arr("questions").iter().map(|q| format!("- Въпрос за проверка и право на отговор: {}", q.as_str().unwrap_or(""))));
+        lines.extend(arr("questions").iter().map(|q| format!("- Въпрос за проверка и право на отговор. {}", q.as_str().unwrap_or(""))));
         lines.push(String::new());
     }
     lines.extend(["## Източници".into(), String::new()]);
