@@ -478,9 +478,57 @@ img, svg, canvas, video { max-width: 100%; }
 /* 6. флаговете по вид */
 .flagbars .fbar-hit { fill: transparent; }
 .flagbars .fbar:hover .fbar-hit { fill: color-mix(in srgb, var(--panel2) 90%, transparent); }
-.flagbars .fbar-name { font: 500 12.5px var(--sans); fill: var(--text); }
-.flagbars .fbar-n { font: 600 11.5px var(--mono); fill: var(--muted); }
+.flagbars .fbar-name { font: 500 10px var(--sans); fill: var(--text); }
+.flagbars .fbar-n { font: 600 9.5px var(--mono); fill: var(--muted); }
+.flagbars { max-height: 340px; }
+.flagbars .fbar { cursor: pointer; }
 .flagbars .fbar-bar { opacity: .8; transition: transform .7s cubic-bezier(.2,.8,.2,1), opacity .2s; transform-box: fill-box; transform-origin: 0 50%; }
 .flagbars .fbar:hover .fbar-bar, .flagbars .fbar.sel .fbar-bar { opacity: 1; filter: drop-shadow(0 0 6px currentColor); }
 .flagbars .fbar.sel .fbar-name { fill: var(--accent); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .tline .fast-ring { animation: none; } }
+
+/* 7. карта на възложителите */
+.buyers .grid { stroke: var(--line); }
+.buyers .mid { stroke: var(--line2); stroke-dasharray: 4 4; }
+.buyers .tick { font-size: 10.5px; fill: var(--muted); }
+.buyers .axis-label { font: 500 11px var(--mono); fill: var(--muted); }
+.buyers .danger-zone { fill: color-mix(in srgb, var(--danger) 8%, transparent); }
+.buyers .zone-label { font: 600 11px var(--mono); fill: var(--danger); opacity: .8; }
+.buyers .b-dot { fill: color-mix(in srgb, var(--mgmt) 45%, transparent); stroke: var(--mgmt); stroke-width: 1;
+  transition: transform .6s cubic-bezier(.3,1.4,.5,1); transform-box: fill-box; transform-origin: center; cursor: pointer; }
+.buyers .buyer.hot .b-dot { fill: color-mix(in srgb, var(--danger) 45%, transparent); stroke: var(--danger);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--danger) 60%, transparent)); }
+.buyers .buyer:hover .b-dot { stroke-width: 2.5; fill-opacity: .9; }
+.buyers .b-label { font: 500 10.5px var(--sans); fill: var(--text); pointer-events: none; }
+
+/* 7. класация */
+.rank .rank-hit { fill: transparent; }
+.rank .rank-row { cursor: pointer; }
+.rank .rank-row:hover .rank-hit { fill: color-mix(in srgb, var(--panel2) 90%, transparent); }
+.rank .rank-i { font: 600 12px var(--mono); fill: var(--muted); }
+.rank .rank-name { font: 500 13.5px var(--sans); fill: var(--text); }
+.rank .rank-row:hover .rank-name { fill: var(--accent); }
+.rank .rank-v { font: 600 12.5px var(--mono); fill: var(--text); }
+.rank .gauge-bg { fill: var(--panel2); }
+.rank .gauge { fill: var(--mgmt); transition: transform .8s cubic-bezier(.2,.8,.2,1); transform-box: fill-box; transform-origin: 0 50%; }
+.rank .gauge.hot { fill: var(--danger); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--danger) 55%, transparent)); }
+.rank .gauge-mid { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+.rank .gauge-n { font: 600 12px var(--mono); fill: var(--muted); }
+.rank .gauge-n.hot { fill: var(--danger); }
+
+/* ключови числа в профила */
+.facts-kpi { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 4px 0 16px; }
+.facts-kpi .kpi b { font-size: 17px; white-space: nowrap; }
+.facts-kpi .kpi.hot { border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.facts-kpi .kpi.hot b { color: var(--danger); }
+/* флаг: клик показва подробностите */
+.flagpop { display: inline-block; position: relative; }
+.flagpop summary { list-style: none; cursor: pointer; }
+.flagpop summary::-webkit-details-marker { display: none; }
+.flagpop[open] summary { outline: 1px solid currentColor; }
+.flagpop-body { position: absolute; z-index: 6; top: calc(100% + 6px); left: 0; width: min(420px, 80vw); max-height: 260px; overflow: auto;
+  padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 7px; box-shadow: 0 10px 30px #000b; font-size: 12.5px; }
+.flagpop-body b { display: block; margin-bottom: 2px; }
+.flagpop-body ul { margin: 6px 0 0; padding-left: 16px; color: var(--text); }
+.flagpop-body li { margin: 2px 0; }
+.rank .gauge-avg { stroke: var(--text); stroke-width: 2; opacity: .75; }

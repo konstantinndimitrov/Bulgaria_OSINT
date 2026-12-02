@@ -104,6 +104,19 @@ async fn entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
             |r| r.get(0),
         )?;
         x.insert("years".into(), years.filter(|y| !y.is_empty()).unwrap_or_else(|| "2021".into()).into());
+        // ключовите числа: като изпълнител и като възложител
+        let facts = one(
+            c,
+            "SELECT w.n won_n, w.v won_v, w.buyers won_buyers, w.single won_single, w.known won_known,
+                    b.n bought_n, b.v bought_v, b.suppliers bought_suppliers, b.top bought_top
+             FROM (SELECT count(*) n, coalesce(sum(value), 0) v, count(DISTINCT buyer_id) buyers,
+                          coalesce(sum(bids = 1), 0) single, count(bids) known FROM contracts WHERE winner_id = ?1) w,
+                  (SELECT count(*) n, coalesce(sum(value), 0) v, count(DISTINCT winner_id) suppliers,
+                          (SELECT coalesce(max(s), 0) FROM (SELECT sum(value) s FROM contracts WHERE buyer_id = ?1 GROUP BY winner_id)) top
+                   FROM contracts WHERE buyer_id = ?1) b",
+            [id],
+        )?;
+        x.insert("facts".into(), facts);
         if id.starts_with("kpk:") {
             x.insert("kpk_changes".into(), declarations::changes(c, Filter::Official(id))?.into());
             x.insert("kpk_years".into(), declarations::timeline(c, id)?);
@@ -158,6 +171,7 @@ async fn entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
     let won_total = sum(&x["won"], "value");
     let eu_total = sum(&x["eu"], "eu_budget");
     let bought_total = sum(&x["suppliers"], "v");
+    x.insert("avg".into(), averages(&st).await?);
     x.insert("won_total".into(), won_total.into());
     x.insert("eu_total".into(), eu_total.into());
     x.insert("bought_total".into(), bought_total.into());
@@ -168,6 +182,28 @@ async fn entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
         .map(|r| (Value::from(vec![Value::from(s(r, "ext_id")), Value::from(s(r, "tr_id"))]), Value::from(s(r, "status"))))
         .collect();
     render(&st, &p, "entity.html", context! { decisions, ..Value::from_serialize(&x) })
+}
+
+/// Средните за сравнение: дял поръчки с една оферта и дял на най-големия доставчик при възложител (от 3 поръчки).
+pub fn averages_data(c: &rusqlite::Connection) -> anyhow::Result<J> {
+    let single: f64 = c.query_row("SELECT coalesce(avg(bids = 1), 0) FROM contracts WHERE bids IS NOT NULL", [], |r| r.get(0))?;
+    let top: f64 = c.query_row(
+        "SELECT coalesce(avg(top / v), 0) FROM (SELECT buyer_id, sum(value) v, count(*) n FROM contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id) b
+         JOIN (SELECT buyer_id, max(s) top FROM (SELECT buyer_id, sum(value) s FROM contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id, winner_id)
+               GROUP BY buyer_id) t USING (buyer_id) WHERE n >= 3 AND v > 0",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(json!({"single": single, "top": top}))
+}
+
+async fn averages(st: &State) -> Result<J, AppError> {
+    if let Some(v) = st.cached("averages") {
+        return Ok(v);
+    }
+    let v = db(st, averages_data).await?;
+    st.store("averages".into(), v.clone());
+    Ok(v)
 }
 
 /// „Живот на фирмата“: зарежда се чак при отваряне на таба, по 50 събития на страница.

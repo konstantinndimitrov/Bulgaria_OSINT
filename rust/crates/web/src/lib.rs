@@ -4,7 +4,7 @@
 mod auth;
 mod cases;
 mod docs;
-mod entity;
+pub(crate) mod entity;
 mod journalist;
 mod pages;
 mod req;
@@ -143,7 +143,7 @@ fn templates(dir: PathBuf) -> Environment<'static> {
         }
         minijinja_contrib::pycompat::unknown_method_callback(state, value, method, args)
     });
-    for k in ["FLAG_NAMES", "STATUSES", "CLAIM_STATUSES", "SOURCE_KINDS", "STORIES", "EVIDENCE", "LEVELS", "GROUPS"] {
+    for k in ["FLAG_NAMES", "FLAG_SHORT", "STATUSES", "CLAIM_STATUSES", "SOURCE_KINDS", "STORIES", "EVIDENCE", "LEVELS", "GROUPS"] {
         env.add_global(k, Value::from_serialize(&LABELS[k]));
     }
     env.add_global("LEVEL", Value::from_function(|c: Value| level_name(f64::try_from(c).unwrap_or(0.0))));

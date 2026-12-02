@@ -118,6 +118,7 @@ pub fn precompute(st: &AppState) {
         st.store("peps|||false|1".into(), peps_page(&c, "", "", false, 1)?);
         st.store("pep_groups".into(), pep_counts(&c)?);
         st.store("months".into(), crate::viz::months_data(&c)?);
+        st.store("averages".into(), crate::entity::averages_data(&c)?);
         bgosint_core::matching::warm(&c)?;
         Ok(())
     };

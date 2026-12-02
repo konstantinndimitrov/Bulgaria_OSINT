@@ -7,7 +7,9 @@
     <h1>{{ e.name }} {{ m.risk(e.score) }}</h1>
     <p class="chips">
       {% for t in tags %}<span class="chip t-{{ t.tag | replace(' ', '-') }}" title="{{ t.source }}">{{ t.tag }}{% if t.detail %}: {{ t.detail }}{% endif %}</span>{% endfor %}
-      {% for f in flags %}<span class="chip f-{{ f.code }}" title="{{ f.detail }}">⚑ {{ FLAG_NAMES.get(f.code, f.code) }}</span>{% endfor %}
+      {% for f in flags %}<details class="flagpop"><summary class="chip f-{{ f.code }}">⚑ {{ FLAG_SHORT.get(f.code, f.code) }}</summary>
+        <div class="flagpop-body"><b>{{ FLAG_NAMES.get(f.code, f.code) }}</b><span class="mono small">тегло {{ f.weight }}</span>
+          <ul>{% for d in f.detail.split(',') if d.strip() %}<li>{{ d.strip() }}</li>{% endfor %}</ul></div></details>{% endfor %}
     </p>
   </div>
   {% if not anon() %}<div class="actions">
@@ -25,6 +27,21 @@
   </div>{% endif %}
 </header>
 
+{% if facts.won_n or facts.bought_n or eu %}<div class="facts-kpi">
+  {% if facts.won_n %}
+  <div class="kpi"><b>{{ facts.won_v | money }} €</b><span>{{ facts.won_n }} спечелени поръчки</span></div>
+  <div class="kpi"><b>{{ facts.won_buyers }}</b><span>възложители</span></div>
+  {% if facts.won_known %}{% set s = facts.won_single / facts.won_known %}
+  <div class="kpi {{ 'hot' if s >= 1.5 * avg.single and facts.won_known >= 3 }}"><b>{{ (100 * s) | round | int }}%</b><span>с една оферта · средно {{ (100 * avg.single) | round | int }}%</span></div>{% endif %}
+  {% endif %}
+  {% if facts.bought_n %}
+  <div class="kpi"><b>{{ facts.bought_v | money }} €</b><span>{{ facts.bought_n }} възложени поръчки</span></div>
+  <div class="kpi"><b>{{ facts.bought_suppliers }}</b><span>доставчици</span></div>
+  {% if facts.bought_v %}{% set t = facts.bought_top / facts.bought_v %}
+  <div class="kpi {{ 'hot' if t >= 1.5 * avg.top and facts.bought_n >= 3 }}"><b>{{ (100 * t) | round | int }}%</b><span>за най-големия доставчик · средно {{ (100 * avg.top) | round | int }}%</span></div>{% endif %}
+  {% endif %}
+  {% if eu %}<div class="kpi"><b>{{ eu_total | money }} €</b><span>еврофондове · {{ eu | length }} проекта</span></div>{% endif %}
+</div>{% endif %}
 {% if refreshed == 'none' %}<p class="note">Този ЕИК не е вписан в Търговския регистър. Общини, болници, училища и други държавни организации са само в регистър БУЛСТАТ.</p>
 {% elif refreshed == 'new' %}<p class="note ok">Фирмата е заредена от Търговския регистър (актуално състояние към днес).</p>
 {% elif refreshed is not none %}<p class="note ok">Заредено актуалното състояние от ТР: {{ refreshed }} нови връзки.</p>{% endif %}
@@ -149,23 +166,21 @@
 {% if won or bought %}
 <section id="contracts-tab" class="tab">
   <figure class="viz" data-viz="flows" data-id="{{ e.id }}">
-    <h2>Потоците на парите <span class="more">ширината е пропорционална на сумата · ▲ над половината</span></h2>
+    <h2>Потоците на парите</h2>
     <div class="viz-body"><p class="muted small">зарежда…</p></div>
   </figure>
   {% if won %}
   <figure class="viz" data-viz="timeline" data-id="{{ e.id }}">
-    <h2>Парите във времето <span class="more">кога идват парите спрямо вписването и собствениците</span></h2>
+    <h2>Парите във времето</h2>
     <div class="viz-body"><p class="muted small">зарежда…</p></div>
     <div class="viz-legend"></div>
-    <p class="viz-cap muted small"></p>
   </figure>
   {% endif %}
   {% if not anon() and flags | selectattr('code', 'equalto', 'split_threshold') | list %}
   <figure class="viz" data-viz="split" data-id="{{ e.id }}">
-    <h2>Поръчки спрямо праговете по ЗОП <span class="more">оцветени са тези в зоната 85–100% под праг</span></h2>
+    <h2>Поръчки спрямо праговете по ЗОП</h2>
     <div class="viz-body"><p class="muted small">зарежда…</p></div>
     <div class="viz-legend"></div>
-    <p class="viz-cap muted small"></p>
   </figure>
   {% endif %}
   {% if won %}<h2>Спечелени поръчки · {{ won_total | money }} €</h2>
@@ -194,7 +209,6 @@
     <h2>Кой печели кога <button type="button" class="ghost viz-replay" hidden>↺ отново</button></h2>
     <div class="viz-body"><p class="muted small">зарежда…</p></div>
     <div class="viz-legend"></div>
-    <p class="viz-cap muted small"></p>
   </figure>
   {% endif %}
   <p class="muted">Всички процедури, в които фирмата е участник (TED), включително загубените. Важно за откриване на картели и фиктивни участници.</p>
@@ -244,5 +258,5 @@
 <script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
 <script src="/static/graph.js?v=11"></script>
 <script src="/static/kpk.js?v=5"></script>
-<script src="/static/charts.js?v=4"></script>
+<script src="/static/charts.js?v=9"></script>
 {% endblock %}

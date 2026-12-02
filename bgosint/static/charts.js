@@ -69,6 +69,9 @@
     }, delay);
   }
 
+  // скрит носител на обобщението: отива само в aria-label на графиката
+  const capt = (box) => box.querySelector(".viz-cap") || (box._cap ||= document.createElement("p"));
+
   const reveal = (node, delay) => {
     if (still) return;
     node.classList.add("pre");
@@ -243,9 +246,9 @@
       s.append(`${cut(name, 40)}: ${near.filter((c) => (c.buyer_id || c.buyer) === b).length}`);
       return s;
     }));
-    box.querySelector(".viz-cap").textContent =
+    capt(box).textContent =
       `${near.length} от ${C.length} поръчки са в зоната 85–100% под праг по ЗОП. Поредица такива от един възложител в рамките на година е сигнал за разбиване, не доказателство.`;
-    svg.setAttribute("aria-label", box.querySelector(".viz-cap").textContent);
+    svg.setAttribute("aria-label", capt(box).textContent);
     box.querySelector(".viz-body").replaceChildren(svg);
   }
 
@@ -349,13 +352,13 @@
       '<span><i class="lg won"></i>печели сам</span><span><i class="lg shared"></i>дели (обособени позиции)</span><span><i class="lg lost"></i>губи</span>';
     const sharedN = N.filter((n) => (n.winners || 0) > 1).length, real = N.length - sharedN;
     const leader = L.reduce((a, l, i) => (l.alone > L[a].alone ? i : a), 0);
-    box.querySelector(".viz-cap").textContent =
+    capt(box).textContent =
       `${N.length} общи процедури${D.skipped ? ` (последните; по-старите ${D.skipped} не са показани)` : ""}. ` +
       `${sharedN} са с обособени позиции: всеки печели своя част, затова там няма истинско съперничество. ` +
       (real
         ? `В останалите ${real} печели един; най-често ${L[leader].name || L[leader].id} (${L[leader].alone}). Редуване на цветовете там е сигнал за проверка, не доказателство.`
         : "Няма процедура с един победител, затова редуване не може да се прецени.");
-    svg.setAttribute("aria-label", box.querySelector(".viz-cap").textContent);
+    svg.setAttribute("aria-label", capt(box).textContent);
     box.querySelector(".viz-body").replaceChildren(svg);
     play();
   }
@@ -426,9 +429,9 @@
     const peak = M.reduce((a, m) => ((m.v || 0) > (a.v || 0) ? m : a), M[0]);
     const avg = (xs) => { const s = xs.filter((m) => m.single != null); return s.length ? s.reduce((a, m) => a + m.single, 0) / s.length : null; };
     const last = avg(M.slice(-12)), prev = avg(M.slice(-24, -12));
-    box.querySelector(".viz-cap").textContent = `Най-много за месец: ${peak.m} (${money(peak.v || 0)}).` +
+    capt(box).textContent = `Най-много за месец: ${peak.m} (${money(peak.v || 0)}).` +
       (last != null && prev != null ? ` Дял с една оферта за последните 12 месеца: ${pct(last)} (година по-рано ${pct(prev)}).` : "");
-    svg.setAttribute("aria-label", box.querySelector(".viz-cap").textContent);
+    svg.setAttribute("aria-label", capt(box).textContent);
     box.querySelector(".viz-body").replaceChildren(svg);
   }
 
@@ -509,10 +512,10 @@
       '<span><i style="background:var(--accent)"></i>поръчка</span><span><i style="background:var(--pep);border-radius:2px;transform:rotate(45deg)"></i>еврофондове</span>' +
       '<span><i style="background:var(--own)"></i>собственик</span><span><i style="background:var(--mgmt)"></i>управа</span>' +
       '<span><i style="background:transparent;border:1.5px solid var(--warn)"></i>скоро след вписване / нов собственик</span>';
-    box.querySelector(".viz-cap").textContent = `${sorted.length} плащания, размерът е по сумата.` +
+    capt(box).textContent = `${sorted.length} плащания, размерът е по сумата.` +
       (nFast ? ` ${nFast} идват скоро след вписването или след нов собственик: сигнал за проверка, не доказателство.` : "") +
       (reg ? "" : " Датата на вписване не е известна (в отворените данни на ТР има само промените от 2021 г.).");
-    svg.setAttribute("aria-label", box.querySelector(".viz-cap").textContent);
+    svg.setAttribute("aria-label", capt(box).textContent);
     box.querySelector(".viz-body").replaceChildren(svg);
   }
 
@@ -530,17 +533,18 @@
     const rows = D.counts.slice().sort((a, b) => b.n - a.n);
     if (!rows.length) return empty(box, "Няма флагове.");
     const group = (c) => Object.keys(FLAG_GROUPS).find((g) => FLAG_GROUPS[g].includes(c)) || "tenders";
-    const W = 1000, LW = 360, ROW = 22, H = rows.length * ROW + 8;
+    // две колони, ниски редове: цялата графика е колкото половин екран
+    const W = 1000, CW = 500, LW = 250, ROW = 15, half = Math.ceil(rows.length / 2), H = half * ROW + 4;
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", class: "flagbars" });
     const max = Math.sqrt(rows[0].n);
     rows.forEach((r, i) => {
-      const yy = 4 + i * ROW, w = (Math.sqrt(r.n) / max) * (W - LW - 90);
+      const cx = i < half ? 0 : CW, yy = 2 + (i % half) * ROW, w = (Math.sqrt(r.n) / max) * (CW - LW - 64);
       const col = v(GROUP_COLORS[group(r.code)]);
-      const a = el("a", { href: `/flags?code=${encodeURIComponent(r.code)}`, class: `fbar${D.code === r.code ? " sel" : ""}` }, svg);
-      el("rect", { x: 0, y: yy - 2, width: W, height: ROW, class: "fbar-hit" }, a);
-      text(a, LW - 12, yy + 13, cut(D.names[r.code] || r.code, 52), "fbar-name", "end");
-      const bar = el("rect", { x: LW, y: yy + 3, width: Math.max(w, 2), height: ROW - 8, rx: 3, fill: col, class: "fbar-bar" }, a);
-      const n = text(a, LW + Math.max(w, 2) + 8, yy + 13, "", "fbar-n");
+      const a = el("a", { href: `/flags?code=${encodeURIComponent(r.code)}#list`, class: `fbar${D.code === r.code ? " sel" : ""}` }, svg);
+      el("rect", { x: cx, y: yy, width: CW - 8, height: ROW, rx: 3, class: "fbar-hit" }, a);
+      text(a, cx + LW - 8, yy + 11, cut(D.names[r.code] || r.code, 40), "fbar-name", "end");
+      const bar = el("rect", { x: cx + LW, y: yy + 3, width: Math.max(w, 2), height: ROW - 6, rx: 2, fill: col, class: "fbar-bar" }, a);
+      const n = text(a, cx + LW + Math.max(w, 2) + 6, yy + 11, "", "fbar-n");
       countUp(n, r.n, (x) => num.format(x), 100 + i * 25);
       if (!still) { bar.style.transform = "scaleX(0)"; setTimeout(() => (bar.style.transform = ""), 100 + i * 25); }
     });
@@ -550,7 +554,56 @@
     box.querySelector(".viz-body").replaceChildren(svg);
   }
 
-  const DRAW = { flows, split, rotation, months, timeline, flagbars };
+  // ---------- 7. Къде конкуренцията е най-слаба: класация на възложителите ----------
+  // Оценка = дял на най-големия доставчик × дял с една оферта; само възложители с поне 1 млн. €, за да няма шум.
+  function buyers(box, R) {
+    const pts = R.filter((r) => r.v >= 1e6).map((r) => ({ ...r, a: Math.min((r.top || 0) / r.v, 1), b: r.single_rate || 0 }))
+      .map((p) => ({ ...p, s: p.a * p.b })).sort((x, y) => y.s - x.s).slice(0, 15);
+    if (!pts.length) return empty(box, "Няма възложители над 1 млн. €.");
+    // средните за всички възложители над 1 млн. €: бялата черта на лентите
+    const big = R.filter((r) => r.v >= 1e6);
+    const avgA = big.reduce((a, r) => a + Math.min((r.top || 0) / r.v, 1), 0) / big.length;
+    const avgB = big.reduce((a, r) => a + (r.single_rate || 0), 0) / big.length;
+    const W = 1000, ROW = 34, TOP = 30, H = TOP + pts.length * ROW + 6;
+    const NX = 0, AX = 400, BX = 640, BW = 190, VX = 990;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", class: "rank" });
+    const tip = tooltip(box);
+    text(svg, NX, 16, "ВЪЗЛОЖИТЕЛ", "viz-h");
+    text(svg, AX, 16, "НАЙ-ГОЛЕМИЯТ ДОСТАВЧИК", "viz-h");
+    text(svg, BX, 16, "С ЕДНА ОФЕРТА", "viz-h");
+    text(svg, VX, 16, "ВЪЗЛОЖЕНИ", "viz-h", "end");
+    text(svg, AX + BW + 8, 16, `средно ${pct(avgA)}`, "viz-h");
+    text(svg, BX + BW + 8, 16, `средно ${pct(avgB)}`, "viz-h");
+    pts.forEach((p, i) => {
+      const y = TOP + i * ROW;
+      const g = el("g", { class: "rank-row" }, svg);
+      el("rect", { x: 0, y: y - 4, width: W, height: ROW - 2, rx: 4, class: "rank-hit" }, g);
+      text(g, NX, y + 17, `${i + 1}.`, "rank-i");
+      text(g, NX + 26, y + 17, cut(p.buyer_name, 44), "rank-name");
+      [[AX, p.a], [BX, p.b]].forEach(([x0, f], k) => {
+        el("rect", { x: x0, y: y + 8, width: BW, height: 12, rx: 6, class: "gauge-bg" }, g);
+        const bar = el("rect", { x: x0, y: y + 8, width: Math.max(f * BW, 3), height: 12, rx: 6, class: `gauge${f >= 0.5 ? " hot" : ""}` }, g);
+        el("line", { x1: x0 + BW / 2, x2: x0 + BW / 2, y1: y + 5, y2: y + 23, class: "gauge-mid" }, g);
+        const avg = k ? avgB : avgA;
+        el("line", { x1: x0 + avg * BW, x2: x0 + avg * BW, y1: y + 4, y2: y + 24, class: "gauge-avg" }, g);
+        const t = text(g, x0 + BW + 8, y + 18, "", `gauge-n${f >= 0.5 ? " hot" : ""}`);
+        countUp(t, f, pct, 150 + i * 50);
+        if (!still) { bar.style.transform = "scaleX(0)"; setTimeout(() => (bar.style.transform = ""), 150 + i * 50 + k * 120); }
+      });
+      text(g, VX, y + 18, money(p.v), "rank-v", "end");
+      g.addEventListener("mousemove", (e) => tip.show(e, [[p.buyer_name, "tip-h"],
+        [`${full(p.v)} · ${num.format(p.n)} поръчки · ${p.suppliers} доставчици`],
+        [`най-големият доставчик взима ${pct(p.a)}; ${pct(p.b)} от поръчките са с една оферта`, "warn-t"]]));
+      g.addEventListener("mouseleave", () => tip.hide());
+      g.addEventListener("click", () => (location.href = `/e/${encodeURIComponent(p.buyer_id)}`));
+    });
+    capt(box).textContent = "Подредени по дял на най-големия доставчик × дял с една оферта; възложители с поне 1 млн. €. " +
+      "Чертата е на 50%. Кликнете ред, за да отворите възложителя. Сигнал за проверка, не доказателство.";
+    svg.setAttribute("aria-label", pts.map((p, i) => `${i + 1}. ${p.buyer_name}: ${pct(p.a)} най-големия доставчик, ${pct(p.b)} една оферта`).join("; "));
+    box.querySelector(".viz-body").replaceChildren(svg);
+  }
+
+  const DRAW = { flows, split, rotation, months, timeline, flagbars, buyers };
   document.querySelectorAll(".viz[data-viz]").forEach((box) => whenVisible(box, async () => {
     try {
       DRAW[box.dataset.viz](box, await load(box));

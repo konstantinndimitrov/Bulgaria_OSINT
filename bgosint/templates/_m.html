@@ -11,7 +11,7 @@
 {%- endmacro %}
 
 {% macro codes(s) -%}
-{% for c in (s or '').split(',') if c %}<span class="chip f-{{ c }}">{{ FLAG_NAMES.get(c, c) }}</span>{% endfor %}
+{% for c in (s or '').split(',') if c %}<span class="chip f-{{ c }}" title="{{ FLAG_NAMES.get(c, c) }}">{{ FLAG_SHORT.get(c, c) }}</span>{% endfor %}
 {%- endmacro %}
 
 {% macro conf(c) -%}
@@ -64,7 +64,7 @@
 <article class="lead">
   <header><span class="lead-story">{{ l.title }}</span>{% if l.amount %}<b class="mono">{{ l.amount | money }} €</b>{% endif %}</header>
   <p class="lead-sentence">{{ l.sentence }}</p>
-  <p>{{ ent(l.entity_id, l.name, l.kind) }} {{ uic(l.entity_id) }} {% for c in l.codes %}<span class="chip f-{{ c }}">{{ FLAG_NAMES.get(c, c) }}</span>{% endfor %}</p>
+  <p>{{ ent(l.entity_id, l.name, l.kind) }} {{ uic(l.entity_id) }} {% for c in l.codes %}<span class="chip f-{{ c }}" title="{{ FLAG_NAMES.get(c, c) }}">{{ FLAG_SHORT.get(c, c) }}</span>{% endfor %}</p>
   <details><summary>Доказателства ({{ l.evidence | length }}){% if l.matches %} · <span class="warn-t">≈ {{ l.matches | length }} съвпадения за потвърждаване</span>{% endif %}</summary>
     <ul class="evidence">
       {% for ev in l.evidence %}<li class="{{ ev.kind }}">{{ ev.text }} {% if ev.url %}<a class="src" href="{{ ev.url }}" target="{{ '_blank' if ev.url.startswith('http') }}" rel="noopener">{{ ev.source }} ↗</a>{% else %}<span class="src">{{ ev.source }}</span>{% endif %}</li>{% endfor %}
