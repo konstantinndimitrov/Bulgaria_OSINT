@@ -154,20 +154,10 @@ async fn contracts(S(st): S<State>, p: Page) -> Out {
 
 async fn buyers(S(st): S<State>, p: Page) -> Out {
     let q = p.str("q");
-    let mut sql = String::from(
-        "SELECT buyer_id, buyer_name, count(*) n, sum(value) v, coalesce(avg(bids = 1), 0) single_rate,
-           count(DISTINCT winner_id) suppliers,
-           (SELECT max(s) FROM (SELECT sum(value) s FROM contracts c2 WHERE c2.buyer_id = c.buyer_id GROUP BY winner_id)) top
-         FROM contracts c WHERE buyer_id IS NOT NULL",
-    );
-    let mut args = vec![];
-    if !q.is_empty() {
-        sql += " AND buyer_name LIKE ?";
-        args.push(format!("%{q}%"));
-    }
-    sql += " GROUP BY buyer_id HAVING n >= 3 ORDER BY v DESC LIMIT 300";
-    let found = db(&st, move |c| rows(c, &sql, params_from_iter(&args))).await?;
-    render(&st, &p, "buyers.html", context! { rows => found, q })
+    let (filter, args) = if q.is_empty() { ("", vec![]) } else { (" AND buyer_name LIKE ?", vec![format!("%{q}%")]) };
+    let sql = BUYERS_SQL.replace(" GROUP BY", &format!("{filter} GROUP BY"));
+    let found = crate::journalist::cached(&st, format!("buyers|{q}"), move |c| Ok(serde_json::Value::from(rows(c, &sql, params_from_iter(&args))?))).await?;
+    render(&st, &p, "buyers.html", context! { rows => Value::from_serialize(&found), q })
 }
 
 async fn eufunds(S(st): S<State>, p: Page) -> Out {
@@ -209,15 +199,9 @@ async fn eufunds(S(st): S<State>, p: Page) -> Out {
 }
 
 async fn sources(S(st): S<State>, p: Page) -> Out {
-    let (meta, counts) = db(&st, |c| {
-        let counts: serde_json::Map<String, serde_json::Value> =
-            rows(c, "SELECT substr(source, 1, instr(source || ' ', ' ') - 1) s, count(*) n FROM links GROUP BY s", [])?
-                .into_iter()
-                .map(|r| (s(&r, "s").to_string(), r["n"].clone()))
-                .collect();
-        Ok((get_meta(c)?, counts))
-    })
-    .await?;
+    let meta = db(&st, get_meta).await?;
+    let counts = crate::journalist::cached(&st, "source_counts".into(), source_counts).await?;
+    let counts = counts.as_object().cloned().unwrap_or_default();
     let tr_files = meta.get("tr_imported").and_then(|v| v.as_str()).unwrap_or("").split(',').filter(|x| !x.is_empty()).count();
     let fresh = crate::sources::freshness(&meta, chrono::Local::now().date_naive());
     let mut bars: Vec<(String, i64)> = Vec::new();
@@ -236,3 +220,18 @@ async fn sources(S(st): S<State>, p: Page) -> Out {
 }
 
 pub(crate) use param;
+
+/// Брой връзки по източник: обхожда всички връзки (милиони), затова е в кеша и се смята на заден фон.
+pub fn source_counts(c: &rusqlite::Connection) -> anyhow::Result<serde_json::Value> {
+    Ok(rows(c, "SELECT substr(source, 1, instr(source || ' ', ' ') - 1) s, count(*) n FROM links GROUP BY s", [])?
+        .into_iter()
+        .map(|r| (s(&r, "s").to_string(), r["n"].clone()))
+        .collect::<serde_json::Map<_, _>>()
+        .into())
+}
+
+/// Възложителите по обща стойност (без филтър: смята се и на заден фон в journalist::precompute).
+pub const BUYERS_SQL: &str = "SELECT buyer_id, buyer_name, count(*) n, sum(value) v, coalesce(avg(bids = 1), 0) single_rate,
+       count(DISTINCT winner_id) suppliers,
+       (SELECT max(s) FROM (SELECT sum(value) s FROM contracts c2 WHERE c2.buyer_id = c.buyer_id GROUP BY winner_id)) top
+     FROM contracts c WHERE buyer_id IS NOT NULL GROUP BY buyer_id HAVING n >= 3 ORDER BY v DESC LIMIT 300";

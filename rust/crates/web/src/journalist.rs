@@ -65,11 +65,21 @@ fn paged(c: &Connection, sql: &str, mut args: Vec<SqlV>, page: i64) -> anyhow::R
 }
 
 /// Кешира резултата за 10 минути (изтрива се при всяко записване).
-async fn cached<F>(st: &State, key: String, f: F) -> Result<J, AppError>
+/// Остаряла стойност се връща веднага и се обновява на заден фон: тежките страници не карат посетителя да чака.
+pub(crate) async fn cached<F>(st: &State, key: String, f: F) -> Result<J, AppError>
 where
     F: FnOnce(&Connection) -> anyhow::Result<J> + Send + 'static,
 {
-    if let Some(v) = st.cached(&key) {
+    if let Some((fresh, v)) = st.peek(&key) {
+        if !fresh {
+            st.store(key.clone(), v.clone()); // докато се обновява, следващите заявки не пускат второ обновяване
+            let st = st.clone();
+            tokio::spawn(async move {
+                if let Ok(v) = db(&st, f).await {
+                    st.store(key, v);
+                }
+            });
+        }
         return Ok(v);
     }
     let v = db(st, f).await?;
@@ -119,6 +129,11 @@ pub fn precompute(st: &AppState) {
         st.store("pep_groups".into(), pep_counts(&c)?);
         st.store("months".into(), crate::viz::months_data(&c)?);
         st.store("averages".into(), crate::entity::averages_data(&c)?);
+        // тежките публични страници (без филтър): готови преди първия посетител
+        st.store("source_counts".into(), crate::pages::source_counts(&c)?);
+        st.store("offshore|false".into(), offshore_data(&c, false)?);
+        st.store("declarations||1".into(), declarations_page(&c, "", 1)?);
+        st.store("buyers|".into(), J::from(rows(&c, crate::pages::BUYERS_SQL, [])?));
         bgosint_core::matching::warm(&c)?;
         Ok(())
     };
@@ -398,8 +413,14 @@ async fn sanctions(S(st): S<State>, p: Page) -> Out {
 async fn declarations(S(st): S<State>, p: Page) -> Out {
     let q = p.str("q");
     let page = param!(p.page());
-    let pat = format!("%{}%", norm(&q));
-    let (found, more) = db(&st, move |c| {
+    let q2 = q.clone();
+    let d = cached(&st, format!("declarations|{q}|{page}"), move |c| declarations_page(c, &q2, page)).await?;
+    render(&st, &p, "declarations.html", context! { rows => Value::from_serialize(&d[0]), q, page, more => d[1].as_bool() })
+}
+
+pub fn declarations_page(c: &Connection, q: &str, page: i64) -> anyhow::Result<J> {
+    let pat = format!("%{}%", norm(q));
+    let (found, more) = {
         let roles = KPK_ROLES.iter().map(|r| format!("'{r}'")).collect::<Vec<_>>().join(", ");
         paged(
             c,
@@ -414,9 +435,8 @@ async fn declarations(S(st): S<State>, p: Page) -> Out {
             vec![SqlV::Text(pat.clone()), SqlV::Text(pat)],
             page,
         )
-    })
-    .await?;
-    render(&st, &p, "declarations.html", context! { rows => found, q, page, more })
+    }?;
+    Ok(json!([found, more]))
 }
 
 /// Видове длъжности: части от текста на длъжността (малки букви); едно лице може да е в няколко вида.
@@ -508,7 +528,12 @@ pub fn pep_counts(c: &Connection) -> anyhow::Result<J> {
 /// държави; (3) обекти с адрес в България в изтеклите офшорни досиета (ICIJ). Първо тези с обществени пари.
 async fn offshore(S(st): S<State>, p: Page) -> Out {
     let money = param!(p.bool("money"));
-    let data = cached(&st, format!("offshore|{money}"), move |c| {
+    let data = cached(&st, format!("offshore|{money}"), move |c| offshore_data(c, money)).await?;
+    render(&st, &p, "offshore.html", context! { money, ..Value::from_serialize(&data) })
+}
+
+pub fn offshore_data(c: &Connection, money: bool) -> anyhow::Result<J> {
+    {
         let public = |col: &str| {
             format!(
                 "(SELECT coalesce(sum(value), 0) FROM contracts WHERE winner_id = {col})
@@ -548,9 +573,7 @@ async fn offshore(S(st): S<State>, p: Page) -> Out {
             [],
         )?;
         Ok(json!({"control": control, "owners": owners, "leaks": leaks}))
-    })
-    .await?;
-    render(&st, &p, "offshore.html", context! { money, ..Value::from_serialize(&data) })
+    }
 }
 
 async fn donations(S(st): S<State>, p: Page) -> Out {

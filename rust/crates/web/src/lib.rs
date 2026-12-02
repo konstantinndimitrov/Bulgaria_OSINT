@@ -60,6 +60,12 @@ impl AppState {
         c.get(key).filter(|(t, _)| t.elapsed() < CACHE_TTL).map(|(_, v)| v.clone())
     }
 
+    /// Стойност от кеша на всяка възраст и дали е още свежа.
+    fn peek(&self, key: &str) -> Option<(bool, serde_json::Value)> {
+        let c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        c.get(key).map(|(t, v)| (t.elapsed() < CACHE_TTL, v.clone()))
+    }
+
     fn store(&self, key: String, v: serde_json::Value) {
         self.cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (Instant::now(), v));
     }
