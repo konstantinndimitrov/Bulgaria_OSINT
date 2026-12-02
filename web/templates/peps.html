@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Политически лица · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Политически експонирани лица</h1>
+<p class="muted">Длъжностни лица от декларациите пред КПК, народни представители (parliament.bg) и магистрати (OpenSanctions, CC BY-NC) и национален списък за финансиране на тероризма.
+  Връзката с ТР е <b>съвпадение по пълно име</b> с извод за самоличността; „Фирми“ брои само „потвърдено“ и „много вероятно“.
+  „Не е намерено в ТР“ значи, че няма лице с точно това име (най-често няма роля във фирма). Проверете самоличността преди публикуване.</p>
+<p class="chips">
+  <a class="chip {{ 'sel' if not group }}" href="{{ request.url.remove_query_params(['group', 'page']) }}">всички</a>
+  {% for k, g in groups.items() %}<a class="chip {{ 'sel' if group == k }}" href="{{ request.url.include_query_params(group=k).remove_query_params('page') }}">{{ g[0] }} <b>{{ counts[k] }}</b></a>{% endfor %}
+</p>
+<form class="card filters" action="/peps">
+  {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+  <input name="q" value="{{ q }}" placeholder="Име, длъжност или институция (напр. кмет, Пловдив, НАП)" aria-label="Име, длъжност или институция" size="45">
+  <label class="chk"><input type="checkbox" name="firms" value="1" {{ 'checked' if firms }}> само с фирми</label>
+  <button>Филтрирай</button>
+</form>
+<table class="tbl">
+  <thead><tr><th>Лице</th><th>Категория</th><th>Съвпадения в ТР</th><th class="num">Фирми</th></tr></thead>
+  {% for r in rows %}
+  <tr><td>{{ m.ent(r.id, r.name, 'person') }}</td>
+    <td class="small">{% for c in (r.cats or '').split('\n') %}<div>{{ c }}</div>{% endfor %}</td>
+    <td>{% for mt in (r.matches or '').split('\n') if mt %}{% set mid, c = mt.split('\t') %}<a class="chip" href="/e/{{ mid | urlencode }}">≈ профил {{ loop.index }}</a> {{ m.conf(c | int) }}<br>{% else %}<span class="muted small" title="Няма лице с точно това пълно име в ТР: най-често няма роля във фирма, но може и името да е изписано различно">не е намерено в ТР</span>{% endfor %}</td>
+    <td class="num">{{ r.companies or '' }}</td></tr>
+  {% endfor %}
+</table>
+{{ m.pager(request.url, page, more) }}
+{% endblock %}

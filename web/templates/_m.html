@@ -1,0 +1,94 @@
+{% macro kind(k) -%}
+<span class="tag {{ k }}">{{ {'company': 'фирма', 'person': 'лице', 'offshore': 'офшор', 'party': 'партия'}.get(k, k) }}</span>
+{%- endmacro %}
+
+{% macro risk(score) -%}
+{% if score and not anon() %}<span class="risk r{{ 3 if score >= 8 else (2 if score >= 4 else 1) }}" title="Сбор от теглата на червените флагове">⚑ {{ score }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro ent(id, name, k=None, score=0) -%}
+<span class="ent">{% if k %}{{ kind(k) }} {% endif %}<a href="/e/{{ id | urlencode }}">{{ name }}</a>{% if score %} {{ risk(score) }}{% endif %}</span>
+{%- endmacro %}
+
+{% macro codes(s) -%}
+{% for c in (s or '').split(',') if c %}<span class="chip f-{{ c }}" title="{{ FLAG_NAMES.get(c, c) }}">{{ FLAG_SHORT.get(c, c) }}</span>{% endfor %}
+{%- endmacro %}
+
+{% macro conf(c) -%}
+{% if c is not none %}<span class="conf c{{ 3 if c >= 90 else (2 if c >= 40 else 1) }}" title="Извод за самоличността (без документ никога не е 100%)">{{ '✓ ' if c >= 100 }}{{ LEVEL(c) }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro decide(ext, tr, status) -%}
+<form method="post" action="/match/decide" class="decide">
+  <input type="hidden" name="ext_id" value="{{ ext }}"><input type="hidden" name="tr_id" value="{{ tr }}">
+  {% if status %}<span class="muted small">{{ {'confirmed': 'потвърдено', 'rejected': 'отхвърлено'}.get(status, status) }}</span>
+    <button class="link" name="status" value="reset" title="Отмени решението">↺</button>
+  {% else %}<select name="evidence" aria-label="Доказателство" title="С какво е потвърдено: без доказателство не може">
+      <option value="">— доказателство —</option>{% for e in EVIDENCE %}<option>{{ e }}</option>{% endfor %}</select>
+    <input name="how" placeholder="напр. дело 429/2003, стр. 3" aria-label="Подробности за доказателството" size="16">
+    <button class="ok" name="status" value="confirmed" title="Същото лице е">✓ Същото</button>
+    <button class="no" name="status" value="rejected" title="Различни лица">✕ Различно</button>{% endif %}
+</form>
+{%- endmacro %}
+
+{% macro proof(items) -%}
+{% for text, ok, w in items %}<span class="chip {{ 'p-ok' if ok else ('p-no' if ok is sameas false else '') }}" title="{{ 'подкрепя' if ok else ('против' if ok is sameas false else 'няма с какво да се сравни') }}{{ ', силен признак' if w >= 2 }}">{% if w >= 2 %}<b>{% endif %}{{ '✓' if ok else ('✕' if ok is sameas false else '–') }} {{ text }}{% if w >= 2 %}</b>{% endif %}</span>{% endfor %}
+{%- endmacro %}
+
+{% macro uic(id) -%}{% if id.startswith('c:') %}<span class="mono muted">ЕИК {{ id[2:] }}</span>{% endif %}{%- endmacro %}
+
+{% macro graph_controls(min_year, show_depth=True) -%}
+<div class="controls">
+  <label class="ctl">Към дата
+    <input type="range" id="g-date" data-min-year="{{ min_year }}" step="1" disabled>
+    <output id="g-date-out">цялата история</output>
+  </label>
+  <label class="ctl chk"><input type="checkbox" id="g-all" checked> цялата история</label>
+  {% if show_depth %}<label class="ctl">Дълбочина <select id="g-depth"><option selected>1</option><option>2</option><option>3</option></select></label>{% endif %}
+  <span class="ctl groups">{% for k, v in GROUPS.items() if not (anon() and k in ("match", "family")) %}<label class="chk g-{{ k }}"><input type="checkbox" value="{{ k }}" {{ 'checked' if k != 'debt' }}> {{ v }}</label>{% endfor %}</span>
+  <button type="button" class="ghost" id="g-fit" title="Побери всичко">⤢</button>
+  <button type="button" class="ghost" id="g-png" title="Свали като PNG">PNG</button>
+</div>
+{%- endmacro %}
+
+{% macro legend() -%}
+<div class="legend">
+  <span><i class="dot company"></i>фирма</span><span><i class="dot person"></i>лице</span><span><i class="dot offshore"></i>офшор / ICIJ</span>
+  <span><i class="dot pep"></i>ПЕП</span><span><i class="dot party"></i>партия</span>{% if not anon() %}<span><i class="ring-hint"></i>рисков (⚑)</span>{% endif %}
+  <span><i class="ln own"></i>собственост</span><span><i class="ln mgmt"></i>управление</span><span><i class="ln contract"></i>поръчка</span>
+  <span><i class="ln donation"></i>дарение</span>{% if not anon() %}<span><i class="ln match"></i>≈ съвпадение</span><span><i class="ln family"></i>≈ роднина</span>{% endif %}<span><i class="ln ended"></i>заличена</span>
+</div>
+{%- endmacro %}
+
+{% macro lead_card(l) -%}
+<article class="lead">
+  <header><span class="lead-story">{{ l.title }}</span>{% if l.amount %}<b class="mono">{{ l.amount | money }} €</b>{% endif %}</header>
+  <p class="lead-sentence">{{ l.sentence }}</p>
+  <p>{{ ent(l.entity_id, l.name, l.kind) }} {{ uic(l.entity_id) }} {% for c in l.codes %}<span class="chip f-{{ c }}" title="{{ FLAG_NAMES.get(c, c) }}">{{ FLAG_SHORT.get(c, c) }}</span>{% endfor %}</p>
+  <details><summary>Доказателства ({{ l.evidence | length }}){% if l.matches %} · <span class="warn-t">≈ {{ l.matches | length }} съвпадения за потвърждаване</span>{% endif %}</summary>
+    <ul class="evidence">
+      {% for ev in l.evidence %}<li class="{{ ev.kind }}">{{ ev.text }} {% if ev.url %}<a class="src" href="{{ ev.url }}" target="{{ '_blank' if ev.url.startswith('http') }}" rel="noopener">{{ ev.source }} ↗</a>{% else %}<span class="src">{{ ev.source }}</span>{% endif %}</li>{% endfor %}
+      {% for mt in l.matches %}<li class="warning">≈ {{ mt.ext_name }} и <a href="/e/{{ mt.tr_id | urlencode }}">{{ mt.tr_name }}</a> може да са едно лице {{ conf(mt.confidence) }} <span class="src">{{ mt.source }}</span></li>{% endfor %}
+      {% for f in l.family %}<li class="warning">≈ {{ f.an }} – {{ f.bn }}: {{ f.role }}</li>{% endfor %}
+    </ul>
+  </details>
+  <footer>{% if l.dismissed %}<p class="muted">Отхвърлена: „{{ l.dismissed.reason }}“ · {{ l.dismissed.user or "—" }} · {{ l.dismissed.at }}</p>
+    <form method="post" action="/leads/restore"><input type="hidden" name="key" value="{{ l.key }}"><button class="ghost">↺ Върни</button></form>
+    {% elif l.case_id %}<a class="btn ghost" href="/cases/{{ l.case_id }}">▤ Отвори казуса</a>
+    {% else %}<form method="post" action="/leads/start"><input type="hidden" name="key" value="{{ l.key }}"><button>▶ Започни разследване</button></form>
+    <form method="post" action="/leads/dismiss" class="lead-dismiss"><input type="hidden" name="key" value="{{ l.key }}"><input name="reason" required maxlength="300" placeholder="защо е безинтересна"><button class="ghost">✕ Отхвърли</button></form>{% endif %}</footer>
+</article>
+{%- endmacro %}
+
+{% macro pager(url, page, more) -%}
+{% if page > 1 or more %}<p class="pager">
+  {% if page > 1 %}<a href="{{ url.include_query_params(page=page - 1) }}">← назад</a>{% endif %}
+  <span class="muted">страница {{ page }}</span>
+  {% if more %}<a href="{{ url.include_query_params(page=page + 1) }}">напред →</a>{% endif %}
+</p>{% endif %}
+{%- endmacro %}
+
+{% macro contract(c, n=110) -%}
+{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title | truncate(n) }}</a>{% else %}{{ c.title | truncate(n) }}{% endif %}
+{%- if c.notice and not c.url %}{% if c.id.startswith('isun:') %} <span class="muted mono small" title="Договор по европейски проект (ИСУН)">проект {{ c.notice }}</span>{% else %} <span class="muted mono small" title="ЦАИС не дава пряк линк по този номер: потърсете го в app.eop.bg">УНП {{ c.notice }}</span>{% endif %}{% endif %}
+{%- endmacro %}

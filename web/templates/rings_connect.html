@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Кой свързва два обръча · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Кой свързва два обръча?</h1>
+<p class="muted">Най-кратката верига между който и да е член на първия и на втория обръч, през всички видове връзки,
+  включително лицата с много фирми, изключени при изчисляването на обръчите.</p>
+<form class="card filters" action="/rings/connect">
+  {% for name, val in [('a', a), ('b', b)] %}
+  <select name="{{ name }}" aria-label="Обръч {{ name | upper }}" required><option value="">обръч {{ name | upper }}…</option>
+    {% for r in rings %}<option value="{{ r.ring_id }}" {{ 'selected' if val == r.ring_id }}>#{{ r.ring_id }} {{ r.label }} ({{ r.companies }} фирми)</option>{% endfor %}
+  </select>{% endfor %}
+  <button>Намери</button>
+</form>
+{% if steps %}
+<div class="grid2 path-result">
+  <ol class="chain card">
+    {% for node, link in steps %}
+    <li>{{ m.ent(node.id, node.name, node.kind, node.score) }}
+      {% if link %}<div class="hop g-{{ group(link.role) }}">↓ {{ link.role }} · {{ link.since or '?' }} – {{ link.until or 'действаща' }} · <span class="mono">{{ link.source }}</span></div>{% endif %}</li>
+    {% endfor %}
+  </ol>
+  <div class="panel"><div id="graph" class="short"></div>{{ m.legend() }}</div>
+</div>
+<script type="application/json" id="graph-data">{{ elements | tojson }}</script>
+{% elif searched %}<p class="note">Не е намерена връзка до 8 стъпки.</p>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
+<script src="/static/graph.js?v=13"></script>
+{% endblock %}

@@ -1,0 +1,128 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}{{ case.title }} · bulgaria_osint{% endblock %}
+{% block body %}
+<header class="profile">
+  <div><p class="crumbs"><a href="/cases">Казуси</a> / #{{ case.id }} · създаден {{ case.created[:10] }} · <b>{{ STATUSES.get(case.status or 'lead') }}</b></p>
+    <h1>{{ case.title }}</h1>{% if case.description %}<p>{{ case.description }}</p>{% endif %}</div>
+  <div class="actions">
+    <a class="btn" href="/cases/{{ case.id }}/draft">✍ Чернова на материал</a>
+    <a class="btn ghost" href="/cases/{{ case.id }}/report">📄 Доклад с хронология</a>
+    <a class="btn ghost" href="/cases/{{ case.id }}/export.json">⤓ Експорт JSON</a>
+    <a class="btn ghost" href="/cases/{{ case.id }}/export.graphml" title="За Gephi, Neo4j, yEd">⤓ GraphML</a>
+    <button class="ghost" onclick="window.print()">⎙ Печат</button>
+  </div>
+</header>
+
+<section class="card" id="work">
+  <h2>Статус</h2>
+  <div class="status-bar">{% set cur = case.status or 'lead' %}
+    {% for s, label in STATUSES.items() %}
+    <form method="post" action="/cases/{{ case.id }}/status"><input type="hidden" name="status" value="{{ s }}">
+      <button class="step {{ 'cur' if s == cur }}" {{ 'disabled' if blockers[s] or s == cur }} title="{{ blockers[s] | join('; ') }}">{{ loop.index }}. {{ label }}</button></form>
+    {% if not loop.last %}<span class="muted">→</span>{% endif %}{% endfor %}
+  </div>
+  {% set nxt = (STATUSES | list)[(STATUSES | list).index(cur) + 1] if cur != 'published' else None %}
+  {% if nxt and blockers[nxt] %}<p class="note small">За „{{ STATUSES[nxt] }}“ остава: {{ blockers[nxt] | join('; ') }}.</p>{% endif %}
+  <h2>Хипотеза</h2>
+  <form method="post" action="/cases/{{ case.id }}/hypothesis" class="row">
+    <textarea name="hypothesis" rows="2" maxlength="5000" style="flex:1 1 100%" placeholder="Какво смятаме, че се е случило, и какво би го опровергало" aria-label="Хипотеза">{{ case.hypothesis or '' }}</textarea>
+    <button class="ghost">Запиши хипотезата</button></form>
+</section>
+
+<section class="card" id="claims">
+  <h2>Твърдения за проверка ({{ claims | selectattr('state', 'equalto', 'confirmed') | list | length }}/{{ claims | length }} потвърдени)</h2>
+  <p class="muted small">Всяко твърдение, което ще влезе в текста. ≈ съвпаденията се решават като самоличност и решението важи за цялата база.</p>
+  {% for k in claims %}
+  <div class="claim {{ k.state }}">
+    <span class="state {{ k.state }}">{{ '≈ ' if k.ext_id }}{{ CLAIM_STATUSES[k.state] }}</span>
+    <div><span class="txt">{{ k.text }}</span>{% if k.url %} <a class="src" href="{{ k.url }}" target="{{ '_blank' if k.url.startswith('http') }}" rel="noopener">{{ k.evidence or 'източник' }} ↗</a>{% elif k.evidence %} <span class="src">{{ k.evidence }}</span>{% endif %}
+      {% if k.how %}<div class="muted small">Проверка: {{ k.how }}{% if k.checked %} · {{ k.checked[:10] }}{% endif %}{% if k.user %} · {{ k.user }}{% endif %}</div>{% endif %}</div>
+    <form method="post" action="/cases/{{ case.id }}/claims/{{ k.id }}">
+      {% if k.state == 'open' %}
+        <input name="how" maxlength="2000" placeholder="{{ 'Как е установена самоличността (по желание)' if k.ext_id else 'Как е потвърдено: документ, регистър, човек' }}" aria-label="Как е проверено">
+        <button class="ok" name="status" value="confirmed">{{ '✓ Същото лице' if k.ext_id else '✓ Потвърдено' }}</button>
+        <button class="ghost" name="status" value="refuted">{{ '✕ Различни лица' if k.ext_id else '✕ Отпада' }}</button>
+      {% else %}<button class="link" name="status" value="open" title="Върни за проверка">↺ върни</button>{% endif %}
+    </form>
+  </div>
+  {% else %}<p class="muted">Няма твърдения. Добавете всяко, което ще публикувате.</p>{% endfor %}
+  <form method="post" action="/cases/{{ case.id }}/claims" class="row" style="margin-top:10px">
+    <input name="text" required maxlength="2000" placeholder="Ново твърдение" aria-label="Твърдение">
+    <input name="url" maxlength="2000" placeholder="Линк към доказателство" aria-label="Линк">
+    <button class="ghost">+ Твърдение</button></form>
+</section>
+
+<div class="grid2">
+  <section class="card" id="replies">
+    <h2>Право на отговор</h2>
+    <table class="tbl">{% for r in replies %}
+      <tr class="reply {{ r.state }}"><td><b>{{ r.party }}</b> <span class="muted small">{{ r.channel }}</span>
+        <div class="small mono">потърсен {{ r.asked }} · срок {{ r.deadline }}{% if r.answered %} · отговор {{ r.answered }}{% endif %}</div>
+        {% if r.response %}<p class="small" style="white-space:pre-wrap">{{ r.response }}</p>
+        {% else %}<form method="post" action="/cases/{{ case.id }}/replies/{{ r.id }}" class="row"><input name="response" required maxlength="20000" placeholder="Отговор (или „отказ“)" aria-label="Отговор"><button class="ghost">Запиши</button></form>{% endif %}</td>
+        <td class="num state small">{{ {'answered': 'отговорил', 'expired': 'срокът изтече', 'pending': 'чака'}[r.state] }}</td></tr>
+    {% else %}<tr><td class="muted">Никой не е потърсен. Преди публикуване всеки засегнат трябва да получи шанс да отговори.</td></tr>{% endfor %}</table>
+    <form method="post" action="/cases/{{ case.id }}/replies" class="row" style="margin-top:10px">
+      <input name="party" required maxlength="300" placeholder="Кого търсим (лице, фирма, институция)" aria-label="Кого">
+      <input name="channel" maxlength="300" placeholder="Как: имейл, телефон, писмо" aria-label="Канал">
+      <label class="small muted">Срок <input type="date" name="deadline" aria-label="Срок"></label>
+      <button class="ghost">+ Потърсен</button></form>
+    <p class="muted small">Без избран срок: 7 дни от днес.</p>
+  </section>
+  <section class="card" id="sources">
+    <h2>Дневник на източниците</h2>
+    <table class="tbl">{% for s in sources %}
+      <tr><td><span class="chip">{{ s.kind }}</span> {% if s.url %}<a href="{{ s.url }}" target="{{ '_blank' if s.url.startswith('http') }}" rel="noopener">{{ s.title }}</a>{% else %}{{ s.title }}{% endif %}
+        {% if s.confidential %}<span class="chip f-terror" title="Не излиза в експорта">поверителен</span>{% endif %}
+        {% if s.note %}<div class="muted small">{{ s.note }}</div>{% endif %}</td><td class="mono muted small num">{{ s.accessed }}</td></tr>
+    {% else %}<tr><td class="muted">Няма записани източници.</td></tr>{% endfor %}</table>
+    <form method="post" action="/cases/{{ case.id }}/sources" class="row" style="margin-top:10px">
+      <select name="kind" aria-label="Вид">{% for k in SOURCE_KINDS %}<option>{{ k }}</option>{% endfor %}</select>
+      <input name="title" required maxlength="500" placeholder="Какво / кой" aria-label="Източник">
+      <input name="url" maxlength="2000" placeholder="Линк" aria-label="Линк">
+      <input name="note" maxlength="5000" placeholder="Бележка" aria-label="Бележка">
+      <label class="small muted">Дата <input type="date" name="accessed" aria-label="Дата"></label>
+      <label class="chk small"><input type="checkbox" name="confidential" value="true"> поверителен</label>
+      <button class="ghost">+ Източник</button></form>
+  </section>
+</div>
+
+<form class="card row" method="post" action="/cases/{{ case.id }}/add">
+  <input name="entity_id" list="hits" placeholder="Добави лице или фирма (име или ЕИК)" required aria-label="Обект">
+  <input name="note" placeholder="Бележка (защо е тук)" maxlength="2000" aria-label="Бележка">
+  <button>+ Добави</button>
+  <datalist id="hits"></datalist>
+</form>
+
+<section class="panel">
+  <div class="controls"><span class="muted">Как са свързани всички обекти в казуса (най-кратки пътища между всяка двойка, до 12 обекта)</span>
+    <form class="row" action="/cases/{{ case.id }}"><label class="ctl">Към дата <input type="date" name="date" value="{{ date }}"></label><button class="ghost">Покажи</button></form></div>
+  <div class="graph-wrap"><div id="graph"></div><aside id="node-info" class="node-info" hidden></aside></div>
+  {{ m.legend() }}
+</section>
+{% if missing %}<p class="note">Без открит път до 6 стъпки: {% for a, b in missing %}{{ a }} ↔ {{ b }}{{ '; ' if not loop.last }}{% endfor %}</p>{% endif %}
+<script type="application/json" id="graph-data">{{ elements | tojson }}</script>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Обекти ({{ items | length }})</h2>
+    <table class="tbl">{% for i in items %}
+      <tr><td>{{ m.ent(i.entity_id, i.name, i.kind, i.score) }}<div class="muted small">{{ i.note }}</div></td>
+        <td><form method="post" action="/cases/{{ case.id }}/remove"><input type="hidden" name="entity_id" value="{{ i.entity_id }}"><button class="link" title="Премахни">✕</button></form></td></tr>
+      {% else %}<tr><td class="muted">Добавете обекти от формата по-горе или от профила им.</td></tr>{% endfor %}</table>
+    {% if docs %}<h2>Документи</h2><ul>{% for d in docs %}<li><a href="/docs/{{ d.id }}">{{ d.filename }}</a> <span class="muted small">{{ d.uploaded[:10] }}</span></li>{% endfor %}</ul>{% endif %}
+  </section>
+  <section class="card">
+    <h2>Бележки</h2>
+    <form method="post" action="/cases/{{ case.id }}/note"><textarea name="text" rows="3" required maxlength="20000" placeholder="Факт, източник, следваща стъпка…" aria-label="Бележка"></textarea><button>Запиши</button></form>
+    {% for n in notes %}<div class="note-item"><time class="mono muted small">{{ n.created }}</time><p>{{ n.text }}</p></div>{% endfor %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
+<script src="/static/graph.js?v=13"></script>
+{% endblock %}

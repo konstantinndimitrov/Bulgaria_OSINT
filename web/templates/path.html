@@ -1,0 +1,45 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Път X → Y · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Как са свързани?</h1>
+<form class="card path-form" action="/path">
+  <div class="row">
+    <input name="a" value="{{ a }}" list="hits" placeholder="Обект A: име или ЕИК" required aria-label="Обект A">
+    <span class="arrow">⇢</span>
+    <input name="b" value="{{ b }}" list="hits" placeholder="Обект B: име или ЕИК" required aria-label="Обект B">
+  </div>
+  <div class="row">
+    <label class="ctl">Към дата <input type="date" name="date" value="{{ date }}"></label>
+    <span class="ctl groups">{% for k, v in GROUPS.items() %}<label class="chk g-{{ k }}"><input type="checkbox" class="grp" value="{{ k }}" {{ 'checked' if k in groups }}> {{ v }}</label>{% endfor %}</span>
+    <input type="hidden" name="groups" value="{{ groups | join(',') }}">
+    <button>Намери път</button>
+  </div>
+  <datalist id="hits"></datalist>
+  <p class="muted small">Най-кратък път до 6 стъпки през избраните видове връзки. Празна дата = цялата история.</p>
+</form>
+
+{% if steps %}
+<p><a class="btn" href="/path/report?{{ request.query_params }}">📄 Доклад с хронология</a></p>
+<div class="grid2 path-result">
+  <ol class="chain card">
+    {% for node, link in steps %}
+    <li>{{ m.ent(node.id, node.name, node.kind, node.score) }}
+      {% if link %}<div class="hop g-{{ group(link.role) }}">↓ {{ link.role }} · {{ link.since or '?' }} – {{ link.until or 'действаща' }}{% if link.note %} · {{ link.note }}{% endif %} · <span class="mono">{{ link.source }}</span></div>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  <div class="panel"><div id="graph" class="short"></div>{{ m.legend() }}</div>
+</div>
+<script type="application/json" id="graph-data">{{ elements | tojson }}</script>
+{% if via_match %}<p class="note">Пътят минава през съвпадение по име (≈). Проверете дали става дума за едно и също лице.</p>{% endif %}
+{% elif searched %}
+<p class="note">Не е намерен път до 6 стъпки между двата обекта{% if date %} към {{ date }}{% endif %}. Опитайте с повече видове връзки или без дата.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
+<script src="/static/graph.js?v=13"></script>
+{% endblock %}

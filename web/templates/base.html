@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}bulgaria_osint{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css?v=20">
+</head>
+<body>
+{% set path = request.url.path %}
+<aside class="side">
+  <a class="brand" href="/"><span class="logo">▚</span> bulgaria<b>_osint</b></a>
+  <button class="burger ghost" type="button" aria-expanded="false" aria-controls="nav" aria-label="Меню"
+    onclick="const o=this.closest('.side').classList.toggle('open');this.setAttribute('aria-expanded',o)"><span></span></button>
+  <form class="side-search" action="/search"><input name="q" placeholder="Име, фирма, ЕИК…" aria-label="Търсене"></form>
+  <nav id="nav">
+    {% if anon() %}
+    <a href="/search" class="{{ 'on' if path.startswith('/search') }}"><i>⌕</i>Търсене</a>
+    <a href="/contracts" class="{{ 'on' if path.startswith('/contracts') }}"><i>€</i>Обществени поръчки</a>
+    <a href="/buyers" class="{{ 'on' if path.startswith('/buyers') }}"><i>⌂</i>Възложители</a>
+    <a href="/eufunds" class="{{ 'on' if path.startswith('/eufunds') }}"><i>✦</i>Еврофондове</a>
+    <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
+    <a href="/login"><i>⎆</i>Вход за журналисти</a>
+    {% else %}
+    <span class="nav-h">Разследване</span>
+    <a href="/" class="{{ 'on' if path == '/' }}"><i>◉</i>Табло</a>
+    <a href="/leads" class="{{ 'on' if path.startswith('/leads') }}"><i>✱</i>Следи</a>
+    <a href="/search" class="{{ 'on' if path.startswith('/search') }}"><i>⌕</i>Търсене</a>
+    <a href="/path" class="{{ 'on' if path.startswith('/path') }}"><i>⇢</i>Път X → Y</a>
+    <a href="/cases" class="{{ 'on' if path.startswith('/cases') }}"><i>▤</i>Казуси</a>
+    <a href="/watch" class="{{ 'on' if path.startswith('/watch') }}"><i>◎</i>Наблюдение</a>
+    <a href="/docs" class="{{ 'on' if path.startswith('/docs') }}"><i>⎘</i>Документи</a>
+    <a href="/matches" class="{{ 'on' if path.startswith('/matches') }}"><i>≈</i>Съвпадения за проверка</a>
+    <span class="nav-h">Анализи</span>
+    <a href="/flags" class="{{ 'on' if path.startswith('/flags') }}"><i>⚑</i>Червени флагове</a>
+    <a href="/rings" class="{{ 'on' if path.startswith('/rings') }}"><i>⬡</i>Обръчи</a>
+    <a href="/contracts" class="{{ 'on' if path.startswith('/contracts') }}"><i>€</i>Обществени поръчки</a>
+    <a href="/buyers" class="{{ 'on' if path.startswith('/buyers') }}"><i>⌂</i>Възложители</a>
+    <a href="/eufunds" class="{{ 'on' if path.startswith('/eufunds') }}"><i>✦</i>Еврофондове</a>
+    <a href="/donations" class="{{ 'on' if path.startswith('/donations') }}"><i>♦</i>Дарения за партии</a>
+    <a href="/peps" class="{{ 'on' if path.startswith('/peps') }}"><i>♜</i>Политически лица</a>
+    <a href="/declarations" class="{{ 'on' if path.startswith('/declarations') }}"><i>✎</i>Декларации (КПК)</a>
+    <a href="/sanctions" class="{{ 'on' if path.startswith('/sanctions') }}"><i>⛔</i>Санкции</a>
+    <a href="/media" class="{{ 'on' if path.startswith('/media') }}"><i>📺</i>Медии</a>
+    <a href="/map" class="{{ 'on' if path.startswith('/map') }}"><i>⌖</i>Карта</a>
+    <a href="/offshore" class="{{ 'on' if path.startswith('/offshore') }}"><i>⚓</i>Офшорни връзки</a>
+    <span class="nav-h">Система</span>
+    <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
+    <a href="/audit" class="{{ 'on' if path.startswith('/audit') }}"><i>☰</i>Дневник</a>
+    {% endif %}
+  </nav>
+  <p class="side-foot">Данни от публични регистри. Всеки факт е с източник и дата. ≈ означава съвпадение по име, не доказана самоличност.</p>
+</aside>
+<main>{% block body %}{% endblock %}</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

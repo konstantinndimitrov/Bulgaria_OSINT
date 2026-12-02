@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Обществени поръчки · bulgaria_osint{% endblock %}
+{% block scripts %}<script src="/static/charts.js?v=9"></script>{% endblock %}
+{% block body %}
+<h1>Обществени поръчки</h1>
+<form class="card filters" action="/contracts">
+  <input name="q" value="{{ q }}" placeholder="Възложител, изпълнител, предмет или ЕИК" aria-label="Филтър">
+  <label class="chk"><input type="checkbox" name="single" value="1" {{ 'checked' if single }}> само с една оферта</label>
+  {% if not anon() %}<label class="chk"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged }}> изпълнител с флагове</label>{% endif %}
+  <label class="ctl">мин. стойност € <input type="number" name="min_value" value="{{ min_value | int if min_value else '' }}" min="0" step="1000"></label>
+  <button>Филтрирай</button>
+</form>
+<figure class="viz" data-viz="months">
+  <h2>Парите по месеци</h2>
+  <div class="viz-body"><p class="muted small">зарежда…</p></div>
+</figure>
+<p class="muted">{{ total[0] | money }} договора за {{ total[1] | money }} € · източник: TED (Официален вестник на ЕС), възложени поръчки на български възложители.</p>
+<table class="tbl">
+  <thead><tr><th>Дата</th><th>Изпълнител</th><th>Възложител</th><th>Предмет</th><th class="num">Оферти</th><th class="num">Стойност, €</th></tr></thead>
+  {% for c in rows %}
+  <tr class="{{ 'warn' if c.bids == 1 }}"><td class="mono">{{ c.date }}</td><td>{{ m.ent(c.winner_id, c.winner_name, None, c.score) }}</td>
+    <td>{{ m.ent(c.buyer_id, c.buyer_name) }}</td><td class="small">{{ m.contract(c, 90) }}</td>
+    <td class="num">{{ c.bids or '?' }}</td><td class="num mono">{{ c.value | money }}</td></tr>
+  {% else %}<tr><td colspan="6">Няма поръчки по тези критерии.</td></tr>{% endfor %}
+</table>
+<p class="pager">
+  {% if page > 1 %}<a href="{{ request.url.include_query_params(page=page - 1) }}">← назад</a>{% endif %}
+  <span class="muted">страница {{ page }}</span>
+  {% if rows | length == 100 %}<a href="{{ request.url.include_query_params(page=page + 1) }}">напред →</a>{% endif %}
+</p>
+{% endblock %}

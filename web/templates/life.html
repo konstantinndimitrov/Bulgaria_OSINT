@@ -1,0 +1,9 @@
+{% import "_m.html" as m %}
+<p class="muted small">{{ total }} събития{% if total > facts | length %} · показани {{ facts | length }}{% endif %}</p>
+<ol class="report">
+  {% for f in facts %}
+  <li><time>{{ f.date or 'без дата' }}</time><p>{{ f.text }}
+    <span class="src">{% if f.url %}<a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.source }}</a>{% else %}{{ f.source }}{% endif %}</span></p></li>
+  {% else %}<li class="muted">Няма събития.</li>{% endfor %}
+</ol>
+{{ m.pager(request.url, page, more) }}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Обръч #{{ info.ring_id }} · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Обръч #{{ info.ring_id }} около {{ info.label }} {{ m.risk(info.score) }}</h1>
+<p class="muted">{{ info.companies }} фирми · {{ info.persons }} лица · спечелени поръчки {{ info.contracts_value | money }} €</p>
+<div class="grid-side">
+  <div class="panel"><div class="graph-wrap"><div id="graph"></div><aside id="node-info" class="node-info" hidden></aside></div>{{ m.legend() }}</div>
+  <section class="card scroll">
+    {% if brokers %}<h2>Посредници</h2>
+    <p class="muted small">Лица, през които минават най-много пътища в обръча. „Ключово“ = без него обръчът се разпада на части.</p>
+    <table class="tbl">{% for b in brokers %}<tr><td>{{ m.ent(b.entity_id, b.name, 'person') }}{% if b.articulation %} <span class="chip">ключово</span>{% endif %}</td>
+      <td class="num mono">{{ b.score }}</td></tr>{% endfor %}</table>{% endif %}
+    <h2>Членове</h2>
+    <table class="tbl">{% for e in members %}<tr><td>{{ m.ent(e.id, e.name, e.kind, e.score) }}</td></tr>{% endfor %}</table>
+  </section>
+</div>
+<script type="application/json" id="graph-data">{{ elements | tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
+<script src="/static/graph.js?v=13"></script>
+{% endblock %}

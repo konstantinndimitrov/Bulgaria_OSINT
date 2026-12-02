@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Документи · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Документи</h1>
+<p class="muted">Качете договор, решение, протокол или статия (PDF, снимка или текстов файл, до 20 MB). Системата намира в него ЕИК и имена
+  на известни фирми и лица и ги свързва с графа. Сканираните страници и снимките се разпознават с OCR (български и английски);
+  това отнема няколко секунди на страница.</p>
+<form class="card row" method="post" action="/docs" enctype="multipart/form-data">
+  <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.txt,.csv,.html,.htm,.md" required aria-label="Файл">
+  <select name="case_id" aria-label="Казус"><option value="">без казус</option>{% for c in cases %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select>
+  <button>Анализирай</button>
+</form>
+<table class="tbl">
+  {% for d in docs %}<tr><td><a href="/docs/{{ d.id }}">{{ d.filename }}</a></td><td class="num">{{ d.n }} съвпадения</td><td class="mono muted">{{ d.uploaded[:16] }}</td></tr>
+  {% else %}<tr><td class="muted">Няма качени документи.</td></tr>{% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Офшорни връзки · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Офшорни връзки</h1>
+<p class="muted">Български фирми, зад които стои фирма или човек от държава с нисък данък и скрита собственост (Панама, Британски
+  Вирджински острови, Сейшели, Белиз, Лихтенщайн и др.). Офшорката сама по себе си не е нарушение, но крие кой е истинският собственик.
+  Най-важни са тези, които получават <b>обществени пари</b>: те са най-отгоре.</p>
+
+<p class="chips">
+  <a class="chip" href="#control">1. Вписан офшорен контрол <b>{{ control | length }}</b></a>
+  <a class="chip" href="#owners">2. Собственици от офшорни държави <b>{{ owners | length }}</b></a>
+  <a class="chip" href="#leaks">3. Изтекли офшорни досиета (ICIJ) <b>{{ leaks | length }}</b></a>
+  <a class="chip {{ 'sel' if money }}" href="{{ '/offshore' if money else '/offshore?money=1' }}">само с обществени пари</a>
+</p>
+
+<section class="card" id="control">
+  <h2>1. Фирми, вписали в ТР офшорна фирма, която ги контролира</h2>
+  <p class="muted small">По закон българска фирма, контролирана пряко от дружество в офшорна зона, трябва да го впише в Търговския
+    регистър. Тук е всяка такава фирма и офшорката зад нея. Източник: Търговски регистър.</p>
+  <table class="tbl">
+    <thead><tr><th>Българска фирма</th><th>Офшорна фирма с контрол</th><th>Вписано</th><th class="num">Обществени пари</th></tr></thead>
+    {% for r in control %}<tr class="{{ '' if r.active else 'ended' }}"><td>{{ m.ent(r.cid, r.company, 'company') }} {{ m.uic(r.cid) }}</td>
+      <td>{{ r.offshore }}{% if not r.active %} <span class="muted small">(заличено)</span>{% endif %}</td>
+      <td class="mono small">{{ r.since or '' }}</td><td class="num mono">{{ (r.public | money) ~ ' €' if r.public else '' }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Няма.</td></tr>{% endfor %}
+  </table>
+</section>
+
+<section class="card" id="owners">
+  <h2>2. Собственици и управители от офшорни държави</h2>
+  <p class="muted small">Лица и фирми от Панама, БВО, Белиз, Сейшели, ОАЕ и подобни държави, вписани като собственик, съдружник или
+    управител на българска фирма. Сивите редове са минали (заличени) връзки. Източник: Търговски регистър.</p>
+  <table class="tbl">
+    <thead><tr><th>Българска фирма</th><th>Кой</th><th>Държава</th><th>Роля</th><th>От – до</th><th class="num">Обществени пари</th></tr></thead>
+    {% for r in owners %}<tr class="{{ 'ended' if r.until }}"><td>{{ m.ent(r.cid, r.company, 'company') }}</td>
+      <td>{{ m.ent(r.pid, r.person, r.pkind) }}</td><td class="small">{{ r.country | title }}</td><td class="small">{{ r.role }}</td>
+      <td class="mono small">{{ r.since or '?' }} – {{ r.until or 'сега' }}</td><td class="num mono">{{ (r.public | money) ~ ' €' if r.public else '' }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Няма.</td></tr>{% endfor %}
+  </table>
+</section>
+
+<section class="card" id="leaks">
+  <h2>3. Изтекли офшорни досиета: Панамски, Райски, Пандора и др.</h2>
+  <p class="muted small">Обекти с адрес в България от базата на ICIJ (Offshore Leaks, ODbL; цитирайте ICIJ): офшорни фирми, лица и
+    посредници. „В ТР“ е съвпадение само по име с фирма или лице от Търговския регистър и трябва да се провери.</p>
+  <table class="tbl">
+    <thead><tr><th>Име</th><th>Вид</th><th>Досие</th><th>В ТР</th></tr></thead>
+    {% for r in leaks %}<tr><td>{{ m.ent(r.id, r.name) }}</td>
+      <td class="small">{{ {'offshore': 'офшорна фирма', 'person': 'лице', 'company': 'фирма'}.get(r.kind, r.kind) }}</td>
+      <td class="small muted">{{ r.detail }}</td>
+      <td>{% for mid in (r.matches or '').split(',') if mid %}<a class="chip" href="/e/{{ mid | urlencode }}">≈ виж</a>{% endfor %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Няма.</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

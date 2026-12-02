@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Дневник · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Дневник на действията</h1>
+<p class="muted">Кой какво е потвърдил, отхвърлил, добавил в казус или наблюдение. Потребители се добавят с
+  <code>python -m bgosint adduser ИМЕ</code>; дотогава приложението е отворено и действията са без име.</p>
+<div class="grid2">
+  <section class="card"><h2>Решения за съвпадения</h2>
+    <table class="tbl">{% for d in decisions %}<tr><td class="mono small">{{ d.decided }}</td>
+      <td>{{ d.sname or d.ext_id }} {{ '=' if d.status == 'confirmed' else '≠' }} {{ d.tname or d.tr_id }}</td></tr>
+      {% else %}<tr><td class="muted">Няма решения.</td></tr>{% endfor %}</table></section>
+  <section class="card"><h2>Действия</h2>
+    <table class="tbl">{% for r in rows %}<tr><td class="mono small">{{ r.at }}</td><td>{{ r.user or '—' }}</td><td class="mono small">{{ r.target }}</td></tr>
+      {% else %}<tr><td class="muted">Няма действия.</td></tr>{% endfor %}</table></section>
+</div>
+{% endblock %}

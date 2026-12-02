@@ -1,0 +1,73 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block body %}
+<section class="hero">
+  <h1>Разследване на връзки<span class="cursor">_</span></h1>
+  <form action="/search" class="big-search">
+    <input name="q" placeholder="Име на лице или фирма, ЕИК (кирилица или латиница)" autofocus aria-label="Търсене">
+    <button>Търси</button>
+  </form>
+  <p class="muted">Или <a href="/path">намерете как са свързани двама</a> · <a href="/cases">отворете казус</a> · <a href="/docs">качете документ</a></p>
+</section>
+
+<section>
+  <h2>Следи за разследване <a class="more" href="/leads">всички →</a></h2>
+  <div class="leads">{% for l in leads %}{{ m.lead_card(l) }}{% else %}<p class="muted">Няма следи. Те се сглобяват от флаговете и търсят обществени пари и политически връзки: нужни са импортирани поръчки (TED/ЦАИС), еврофондове, дарения и ПЕП, след което флаговете се преизчисляват.</p>{% endfor %}</div>
+</section>
+
+<section class="kpis">
+  <a class="kpi" href="/search?kind=company"><b>{{ stats.companies | money }}</b><span>фирми</span></a>
+  <a class="kpi" href="/search?kind=person"><b>{{ stats.persons | money }}</b><span>лица</span></a>
+  <div class="kpi"><b>{{ stats.links | money }}</b><span>връзки</span></div>
+  <a class="kpi" href="/contracts"><b>{{ stats.contracts | money }}</b><span>поръчки · {{ (stats.contracts_value / 1e6) | round(1) }} млн. € обявена стойност</span></a>
+  <a class="kpi" href="/eufunds"><b>{{ stats.eu | money }}</b><span>проекта с еврофондове · {{ (stats.eu_value / 1e6) | round(1) }} млн. €</span></a>
+  <a class="kpi" href="/donations"><b>{{ stats.donations | money }}</b><span>дарения за партии · {{ (stats.donations_value / 1e6) | round(2) }} млн. €</span></a>
+  <a class="kpi" href="/peps"><b>{{ stats.peps | money }}</b><span>политически лица</span></a>
+  <a class="kpi" href="/offshore"><b>{{ stats.offshore | money }}</b><span>офшорни обекти</span></a>
+  <a class="kpi warn" href="/flags"><b>{{ stats.flagged | money }}</b><span>с червени флагове</span></a>
+  <a class="kpi" href="/rings"><b>{{ stats.rings | money }}</b><span>обръчи</span></a>
+  {% if alerts %}<a class="kpi alert" href="/watch"><b>{{ alerts }}</b><span>нови промени при наблюдавани</span></a>{% endif %}
+</section>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Най-рискови обекти <a class="more" href="/flags">всички →</a></h2>
+    <table class="tbl">
+      {% for r in risky %}
+      <tr><td>{{ m.ent(r.id, r.name, r.kind) }}</td><td>{{ m.codes(r.codes) }}</td><td class="num">{{ m.risk(r.score) }}</td></tr>
+      {% else %}<tr><td class="muted">Няма изчислени флагове. Данните се зареждат при следващото обновяване.</td></tr>{% endfor %}
+    </table>
+  </section>
+  <section class="card">
+    <h2>Последни промени в регистрите</h2>
+    <ul class="feed">
+      {% for ev in events %}
+      <li><time>{{ ev.date }}</time> <span class="ev {{ ev.kind }}">{{ ev.kind }}</span> <a href="/e/{{ ev.entity_id | urlencode }}">{{ ev.name }}</a> <span class="muted">{{ ev.text }}</span></li>
+      {% else %}<li class="muted">Няма събития.</li>{% endfor %}
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Най-подозрителни обръчи <a class="more" href="/rings">всички →</a></h2>
+    <table class="tbl">
+      {% for r in rings %}
+      <tr><td><a href="/rings/{{ r.ring_id }}">#{{ r.ring_id }} около {{ r.label }}</a></td>
+        <td class="muted">{{ r.companies }} фирми · {{ r.persons }} лица</td><td class="num">{{ m.risk(r.score) }}</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+  <section class="card">
+    <h2>Най-големи поръчки с една оферта <a class="more" href="/contracts?single=1">всички →</a></h2>
+    <table class="tbl">
+      {% for c in single %}
+      <tr><td>{{ m.ent(c.winner_id, c.winner_name) }}<div class="muted small">от {{ c.buyer_name }} · {{ c.date }}</div></td>
+        <td class="num mono">{{ c.value | money }} €</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+</div>
+
+<section class="card">
+  <h2>Свежест на данните <a class="more" href="/sources">източници →</a></h2>
+  <p class="muted">Търговски регистър: до {{ meta.tr_last_file or '—' }} · TED поръчки: {{ meta.ted_last or '—' }} ·
+    OpenSanctions: {{ meta.opensanctions_last or '—' }} · ICIJ: {{ meta.icij_last or '—' }}</p>
+</section>
+{% endblock %}

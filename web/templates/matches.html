@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% import "_m.html" as m %}
+{% block title %}Съвпадения · bulgaria_osint{% endblock %}
+{% block body %}
+<h1>Съвпадения по име (≈)</h1>
+<p class="muted">Връзки между политически лица, дарители, ICIJ и Търговския регистър, създадени автоматично по име.
+  Изводът стъпва на независими признаци: имената и съименниците в ТР, обща фирма, общината, рождена дата (където е публикувана),
+  възраст, партия, роднини и противоречия между източниците. Флаговете и следите ползват само „потвърдено“ и „много вероятно“. Потвърдете или отхвърлете:
+  решението важи веднага и при всички следващи импорти, а флаговете се преизчисляват.</p>
+<p class="note">ЕГН не е публично, затова съвпадение по име никога не е сигурно на 100%. Под всяко има признаци „за“ (✓) и „против“ (✕).
+  Потвърждава се само с доказателство: декларация пред КПК, документ от регистър, отговор по ЗДОИ или потвърждение от самото лице.</p>
+<form class="card filters" action="/matches">
+  <input name="q" value="{{ q }}" placeholder="Име" aria-label="Име">
+  <select name="status" aria-label="Състояние">
+    {% for k, v in {'': 'всички', 'open': 'непроверени', 'confirmed': 'потвърдени'}.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}
+  </select>
+  <select name="level" aria-label="Извод"><option value="">всички нива</option>{% for c, n in LEVELS if c %}<option value="{{ c }}" {{ 'selected' if level == c|string }}>{{ n }}</option>{% endfor %}</select>
+  <button>Филтрирай</button>
+</form>
+<table class="tbl">
+  <thead><tr><th>Външен източник</th><th></th><th>В Търговския регистър</th><th>Извод</th><th>Решение</th></tr></thead>
+  {% for r in rows %}
+  <tr><td>{{ m.ent(r.src, r.sname, r.skind) }}{% if r.tags %}<div class="small muted">{{ r.tags }}</div>{% endif %}<div class="small mono muted">{{ r.source }}</div></td>
+    <td>≈</td>
+    <td>{{ m.ent(r.dst, r.tname, r.tkind) }}<div class="small muted">{{ r.roles }} роли в ТР</div>
+      <div class="small">{{ m.proof(proof.get((r.src, r.dst), [])) }}</div></td>
+    <td>{{ m.conf(r.confidence) }}{% if r.note %}<div class="small muted">{{ r.note.split(': ', 1)[0] }}</div>{% endif %}</td>
+    <td>{{ m.decide(r.src, r.dst, r.status) }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">Няма съвпадения по тези критерии.</td></tr>{% endfor %}
+</table>
+{{ m.pager(request.url, page, more) }}
+{% if rejected %}
+<h2>Отхвърлени (няма да се създадат отново)</h2>
+<table class="tbl">{% for d in rejected %}<tr><td>{{ d.sname or d.ext_id }} ≠ {{ d.tname or d.tr_id }}</td><td class="mono muted small">{{ d.decided }}</td>
+  <td>{{ m.decide(d.ext_id, d.tr_id, 'rejected') }}</td></tr>{% endfor %}</table>
+{% endif %}
+{% endblock %}
