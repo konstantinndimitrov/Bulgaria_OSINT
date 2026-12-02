@@ -43,13 +43,54 @@ async fn login() -> Redirect {
 
 async fn search_page(S(st): S<State>, p: Page) -> Out {
     let (q, kind) = (p.str("q"), p.str("kind"));
-    let results = if q.is_empty() {
+    let results = if q.trim().is_empty() {
         vec![]
     } else {
         let (q, kind) = (q.clone(), kind.clone());
-        db(&st, move |c| search(c, &q, 200, Some(kind.as_str()).filter(|k| !k.is_empty()))).await?
+        db(&st, move |c| match kind.as_str() {
+            "address" => by_address(c, &q),
+            "roles" => people_companies(c, &q),
+            k => search(c, &q, 200, Some(k).filter(|k| !k.is_empty())),
+        })
+        .await?
     };
     render(&st, &p, "search.html", context! { q, kind, results })
+}
+
+/// Фирмите на адрес: всяка дума от заявката трябва да е в нормализирания адрес (населено място, улица, номер).
+fn by_address(c: &rusqlite::Connection, q: &str) -> anyhow::Result<Vec<bgosint_core::Row>> {
+    let words: Vec<String> = bgosint_core::norm(q).split_whitespace().map(|w| format!("%{w}%")).collect();
+    if words.is_empty() {
+        return Ok(vec![]);
+    }
+    let cond = vec!["address_key LIKE ?"; words.len()].join(" AND ");
+    rows(
+        c,
+        &format!(
+            "SELECT e.*, (SELECT coalesce(sum(weight), 0) FROM flags f WHERE f.entity_id = e.id) score FROM entities e
+             WHERE kind = 'company' AND {cond} ORDER BY score DESC, e.name LIMIT 200"
+        ),
+        params_from_iter(words),
+    )
+}
+
+/// Лицата с това име и фирмите, в които са (или са били) собственици или в управата.
+fn people_companies(c: &rusqlite::Connection, q: &str) -> anyhow::Result<Vec<bgosint_core::Row>> {
+    let mut people = search(c, q, 40, Some("person"))?;
+    for p in &mut people {
+        let firms = rows(
+            c,
+            "SELECT l.dst id, e.name, l.role, l.since, l.until,
+               (SELECT coalesce(sum(weight), 0) FROM flags f WHERE f.entity_id = l.dst) score
+             FROM links l JOIN entities e ON e.id = l.dst
+             WHERE l.src = ? AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%' AND l.role != 'изпълнител по поръчка'
+             ORDER BY l.until IS NOT NULL, l.since DESC LIMIT 30",
+            [s(p, "id")],
+        )?;
+        p.insert("companies".into(), serde_json::Value::from(firms.into_iter().map(serde_json::Value::Object).collect::<Vec<_>>()));
+    }
+    people.retain(|p| p["companies"].as_array().is_some_and(|a| !a.is_empty()));
+    Ok(people)
 }
 
 async fn api_search(S(st): S<State>, p: Page) -> Out {

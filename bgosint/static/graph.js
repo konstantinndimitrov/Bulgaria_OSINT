@@ -60,17 +60,41 @@ function mergeEdges(elements) {
 }
 
 function layout(cy, fit = true) {
-  const n = cy.nodes().length, hl = cy.nodes("[?hl]");
+  const n = cy.nodes().length;
   if (n <= 3) { cy.layout({ name: "grid", fit, padding: 60, avoidOverlap: true }).run(); return; }
-  const opts = FCOSE
-    ? { name: "fcose", quality: n > BIG ? "draft" : "proof", animate: false, fit, padding: 40, randomize: true,
-        nodeRepulsion: (node) => 4500 + 900 * node.degree(), idealEdgeLength: (e) => (e.data("group") === "contract" ? 140 : 85),
-        edgeElasticity: 0.4, gravity: 0.2, gravityRange: 3.0, nodeSeparation: 80, packComponents: true, tile: true,
-        // един център: остава в средата, останалите се подреждат около него
-        fixedNodeConstraint: hl.length === 1 && n <= BIG ? [{ nodeId: hl[0].id(), position: { x: 0, y: 0 } }] : undefined }
-    : { name: "cose", animate: false, fit, padding: 40, nodeRepulsion: () => 9000, idealEdgeLength: () => 90,
-        gravity: 0.3, numIter: n > BIG ? 200 : 1500, nodeOverlap: 12, randomize: true };
-  cy.layout(opts).run();
+  // концентрични кръгове: центърът (или най-свързаният обект във всяка отделна група) в средата; всяка стъпка навън е
+  // следващ кръг, а пренаселен кръг се разделя на няколко. В кръга обектите са подредени по вид. Без симулация: мигновено.
+  const hl = cy.nodes("[?hl]");
+  const roots = cy.elements().components().map((comp) => {
+    const own = comp.nodes().filter((x) => hl.contains(x));
+    return own.length ? own : comp.nodes().max((x) => x.degree()).ele;
+  }).reduce((acc, r) => acc.union(r), cy.collection());
+  const level = new Map();
+  let front = roots.toArray();
+  front.forEach((x) => level.set(x.id(), 0));
+  while (front.length) {
+    const next = [];
+    front.forEach((x) => x.neighborhood("node").forEach((y) => {
+      if (!level.has(y.id())) { level.set(y.id(), level.get(x.id()) + 1); next.push(y); }
+    }));
+    front = next;
+  }
+  const byLevel = new Map();
+  cy.nodes().forEach((x) => {
+    const l = level.get(x.id()) ?? 0;
+    if (!byLevel.has(l)) byLevel.set(l, []);
+    byLevel.get(l).push(x);
+  });
+  const ring = new Map();
+  let r = 0;
+  [...byLevel.keys()].sort((a, b) => a - b).forEach((l) => {
+    const list = byLevel.get(l).sort((a, b) => (a.data("kind") || "").localeCompare(b.data("kind") || "") || b.degree() - a.degree());
+    const cap = l === 0 ? Infinity : Math.max(28, 16 + 12 * r);  // по-външните кръгове побират повече
+    list.forEach((x, i) => ring.set(x.id(), r + Math.floor(i / cap)));
+    r += l === 0 ? 1 : Math.ceil(list.length / cap);
+  });
+  cy.layout({ name: "concentric", fit, padding: 30, animate: false, avoidOverlap: true, minNodeSpacing: 6,
+    concentric: (x) => 10000 - ring.get(x.id()), levelWidth: () => 1, startAngle: -Math.PI / 2 }).run();
 }
 
 function focus(cy, node) {
@@ -87,6 +111,8 @@ function draw(container, elements) {
   const st = style();
   // голям граф: прави връзки без стрелки и без прерисуване на връзките при местене
   if (big) st.push({ selector: "edge", style: { "curve-style": "haystack", "target-arrow-shape": "none", width: 1 } });
+  st.push({ selector: "node", style: { "min-zoomed-font-size": 9 } });  // надписите се показват при приближаване
+  st.push({ selector: "node[?hl]", style: { "min-zoomed-font-size": 0 } });
   st.push({ selector: "node[more > 0]", style: { "border-width": 2, "border-style": "dashed", "border-color": css("--accent") } });
   const cy = cytoscape({ container, elements, style: st, minZoom: 0.02, maxZoom: 2.5, wheelSensitivity: 0.25,
     hideEdgesOnViewport: big, textureOnViewport: big, pixelRatio: big ? 1 : "auto" });
@@ -230,11 +256,16 @@ function drawLevels(box, elements) {
       .map((e) => (e.data.source ? e : { ...e, data: { ...e.data, more: adj.get(e.data.id).filter((n) => !keep(n)).length } }));
     if (state.cy) state.cy.destroy();
     state.cy = draw(box, els);
-    bar.innerHTML = `<span>Ниво:</span>` + Array.from({ length: last + 1 }, (_, i) => i)
-      .filter((i) => i === last || upTo(i) < upTo(i + 1))
-      .map((i) => `<button class="${i === L ? "" : "ghost"}" data-l="${i}">${i === last ? "всички" : i + 1} <small>${upTo(i)}</small></button>`).join("")
-      + `<span class="muted small">Пунктирна рамка = има още връзки на следващото ниво.</span>`;
-    bar.querySelectorAll("button").forEach((b) => (b.onclick = () => show(+b.dataset.l)));
+    bar.innerHTML = `<label class="ctl">Нива <input type="range" min="0" max="${last}" value="${L}">` +
+      `<output>${L === last ? "всички" : `до ${L + 1}`} · ${upTo(L)} обекта</output></label>`;
+    const range = bar.querySelector("input"), out = bar.querySelector("output");
+    let t;
+    range.oninput = () => {
+      const v = +range.value;
+      out.textContent = `${v === last ? "всички" : `до ${v + 1}`} · ${upTo(v)} обекта`;
+      clearTimeout(t);
+      t = setTimeout(() => show(v), 200);
+    };
   };
   show(start);
 }

@@ -106,13 +106,14 @@ fn side(c: &Connection, sql: &str, eid: &str) -> anyhow::Result<J> {
 }
 
 /// Кой плаща на обекта (възложители) и на кого плаща той (изпълнители) – публични данни за поръчките.
+// Записите, в които възложителят е изпълнител на собствения си проект (ИСУН: собствени разходи), не са плащания.
 async fn flows(S(st): S<State>, Path(eid): Path<String>) -> Out {
     let out = db(&st, move |c| {
         let name: Option<String> = c.query_row("SELECT name FROM entities WHERE id=?", [&eid], |r| r.get(0)).ok();
         let q = |by: &str, other: &str| {
             format!(
                 "SELECT {other}_id id, {other}_name name, count(*) n, sum(value) v, coalesce(sum(bids = 1), 0) single
-                 FROM contracts WHERE {by}_id = ? GROUP BY {other}_id ORDER BY v DESC"
+                 FROM contracts WHERE {by}_id = ? AND buyer_id IS NOT winner_id GROUP BY {other}_id ORDER BY v DESC"
             )
         };
         Ok(json!({"id": eid, "name": name, "in": side(c, &q("winner", "buyer"), &eid)?, "out": side(c, &q("buyer", "winner"), &eid)?}))

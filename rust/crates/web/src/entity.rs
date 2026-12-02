@@ -110,10 +110,10 @@ async fn entity(S(st): S<State>, Path(eid): Path<String>, p: Page) -> Out {
             "SELECT w.n won_n, w.v won_v, w.buyers won_buyers, w.single won_single, w.known won_known,
                     b.n bought_n, b.v bought_v, b.suppliers bought_suppliers, b.top bought_top
              FROM (SELECT count(*) n, coalesce(sum(value), 0) v, count(DISTINCT buyer_id) buyers,
-                          coalesce(sum(bids = 1), 0) single, count(bids) known FROM contracts WHERE winner_id = ?1) w,
+                          coalesce(sum(bids = 1), 0) single, count(bids) known FROM contracts WHERE winner_id = ?1 AND buyer_id IS NOT winner_id) w,
                   (SELECT count(*) n, coalesce(sum(value), 0) v, count(DISTINCT winner_id) suppliers,
                           (SELECT coalesce(max(s), 0) FROM (SELECT sum(value) s FROM contracts WHERE buyer_id = ?1 GROUP BY winner_id)) top
-                   FROM contracts WHERE buyer_id = ?1) b",
+                   FROM contracts WHERE buyer_id = ?1 AND winner_id IS NOT buyer_id) b",
             [id],
         )?;
         x.insert("facts".into(), facts);

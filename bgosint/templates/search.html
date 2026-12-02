@@ -3,20 +3,31 @@
 {% block body %}
 <h1>Търсене</h1>
 <form action="/search" class="big-search">
-  <input name="q" value="{{ q }}" placeholder="Име, фирма или ЕИК" autofocus aria-label="Търсене">
+  <input name="q" value="{{ q }}" placeholder="Име, фирма, ЕИК или адрес" autofocus aria-label="Търсене">
   <select name="kind" aria-label="Вид"><option value="">всички</option>
-    {% for k, v in {'company': 'фирми', 'person': 'лица', 'offshore': 'офшорни'}.items() %}<option value="{{ k }}" {{ 'selected' if kind == k }}>{{ v }}</option>{% endfor %}
+    {% for k, v in {'company': 'фирми', 'person': 'лица', 'offshore': 'офшорни', 'address': 'по адрес', 'roles': 'лице → фирми'}.items() %}<option value="{{ k }}" {{ 'selected' if kind == k }}>{{ v }}</option>{% endfor %}
   </select>
   <button>Търси</button>
 </form>
 {% if q %}
 <p class="muted">{{ results | length }} резултата{% if results | length == 200 %} (показани първите 200){% endif %}. Подредени по риск.</p>
+{% if kind == 'roles' %}
+<div class="people-firms">
+  {% for r in results %}<section class="card">
+    <h3>{{ m.ent(r.id, r.name, r.kind, r.score) }} <span class="muted small">{{ r.companies | length }} фирми</span></h3>
+    <table class="tbl"><tbody>{% for f in r.companies %}<tr class="{{ 'ended' if f.until }}">
+      <td>{{ m.ent(f.id, f.name, None, f.score) }} {{ m.uic(f.id) }}</td><td>{{ f.role }}</td>
+      <td class="mono small">{{ f.since or '?' }} – {{ f.until or 'сега' }}</td></tr>{% endfor %}</tbody></table>
+  </section>{% else %}<p>Няма лице с фирми за „{{ q }}“.</p>{% endfor %}
+</div>
+{% else %}
 <table class="tbl">
   {% for r in results %}
   <tr><td>{{ m.ent(r.id, r.name, r.kind, r.score) }}</td><td>{{ m.uic(r.id) }} {% if r.legal_form %}<span class="muted">{{ r.legal_form }}</span>{% endif %}</td>
     <td class="muted small">{{ r.address or r.country or '' }}</td><td class="muted small">{{ r.source }}</td></tr>
   {% else %}<tr><td>Няма резултати за „{{ q }}“.</td></tr>{% endfor %}
 </table>
+{% endif %}
 {% set uic = q | trim %}
 {% if uic.isdigit() and uic | length in (9, 13) and not results %}
 <p class="note">Фирма с ЕИК {{ uic }} я няма в изтеглените данни. <a class="btn" href="/tr/{{ uic }}">Зареди я от Търговския регистър</a></p>

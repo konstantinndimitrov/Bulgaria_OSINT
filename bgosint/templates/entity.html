@@ -27,7 +27,7 @@
   </div>{% endif %}
 </header>
 
-{% if facts.won_n or facts.bought_n or eu %}<div class="facts-kpi">
+{% if facts and (facts.won_n or facts.bought_n or eu) %}<div class="facts-kpi">
   {% if facts.won_n %}
   <div class="kpi"><b>{{ facts.won_v | money }} €</b><span>{{ facts.won_n }} спечелени поръчки</span></div>
   <div class="kpi"><b>{{ facts.won_buyers }}</b><span>възложители</span></div>
@@ -256,7 +256,7 @@
 <script src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
-<script src="/static/graph.js?v=11"></script>
+<script src="/static/graph.js?v=13"></script>
 <script src="/static/kpk.js?v=5"></script>
 <script src="/static/charts.js?v=9"></script>
 {% endblock %}

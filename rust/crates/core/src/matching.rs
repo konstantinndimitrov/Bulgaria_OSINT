@@ -453,11 +453,37 @@ pub fn reassess(conn: &Connection) -> Result<HashMap<&'static str, usize>> {
         .map(|r| ((s(&r, "ext_id").to_string(), s(&r, "tr_id").to_string()), s(&r, "status").to_string()))
         .collect();
     let pairs = rows(conn, "SELECT src, dst FROM links WHERE role = ?", [MATCH_ROLE])?;
+    let status_of = |r: &Row| dec.get(&(s(r, "src").to_string(), s(r, "dst").to_string())).map(String::as_str);
+    // признаците се смятат паралелно (по връзка само за четене на ядро) от състоянието преди промените;
+    // записват се после наведнъж. В Python бяха последователно, с изтриванията между тях: резултатът е същият,
+    // освен ако изтрито съвпадение е сменило „други лица със същото име“ за следващо (рядко).
+    let assessed: Vec<(i64, &'static str, Vec<String>)> = match conn.path().filter(|p| !p.is_empty()) {
+        Some(path) if pairs.len() > 200 => {
+            let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+            let chunk = pairs.len().div_ceil(threads);
+            std::thread::scope(|sc| {
+                let jobs: Vec<_> = pairs
+                    .chunks(chunk)
+                    .map(|part| {
+                        sc.spawn(move || -> Result<Vec<_>> {
+                            let ro = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                            ro.busy_timeout(std::time::Duration::from_secs(30))?;
+                            part.iter().map(|r| assess(&ro, s(r, "src"), s(r, "dst"), status_of(r))).collect()
+                        })
+                    })
+                    .collect();
+                jobs.into_iter().map(|j| j.join().map_err(|_| anyhow::anyhow!("нишката за оценка спря"))?).collect::<Result<Vec<Vec<_>>>>()
+            })?
+            .into_iter()
+            .flatten()
+            .collect()
+        }
+        _ => pairs.iter().map(|r| assess(conn, s(r, "src"), s(r, "dst"), status_of(r))).collect::<Result<_>>()?,
+    };
     let mut count = HashMap::new();
-    for r in &pairs {
+    for (r, (c, name, reasons)) in pairs.iter().zip(assessed) {
         let (src, dst) = (s(r, "src"), s(r, "dst"));
-        let status = dec.get(&(src.to_string(), dst.to_string())).map(String::as_str);
-        let (c, name, reasons) = assess(conn, src, dst, status)?;
+        let status = status_of(r);
         *count.entry(name).or_default() += 1;
         if c == 0 {
             conn.execute("DELETE FROM links WHERE src = ? AND dst = ? AND role = ?", params![src, dst, MATCH_ROLE])?;

@@ -79,7 +79,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         conn,
         &format!(
             "SELECT DISTINCT l2.dst cid, t.tag, t.detail, e.name, m.confidence c FROM tags t
-             JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+             JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
              JOIN links l2 ON l2.src = m.dst AND l2.until IS NULL AND l2.role != '{CONTRACT_ROLE}' AND l2.role NOT LIKE '≈%'
              JOIN entities e ON e.id = t.entity_id
              WHERE t.tag IN ('ПЕП', 'списък за финансиране на тероризма')"
@@ -124,7 +124,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         conn,
         &format!(
             "SELECT DISTINCT m.dst tid, e.name, t.detail, m.confidence c FROM tags t
-             JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+             JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
              JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'санкции'"
         ),
         [],
@@ -184,11 +184,11 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         conn,
         &format!(
             "WITH pm AS (SELECT DISTINCT t.entity_id pep, m.dst p FROM tags t
-                         CROSS JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} WHERE t.tag = 'ПЕП'),
+                         CROSS JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} WHERE t.tag = 'ПЕП'),
                   rel AS (SELECT pm.pep, f.dst r FROM pm CROSS JOIN links f ON f.src = pm.p AND {fam}
                           UNION SELECT pm.pep, f.src FROM pm CROSS JOIN links f ON f.dst = pm.p AND {fam})
              SELECT DISTINCT l.dst cid, pep.name pn, e.name rn FROM rel
-             JOIN entities pep ON pep.id = rel.pep JOIN entities e ON e.id = rel.r
+             CROSS JOIN entities pep ON pep.id = rel.pep CROSS JOIN entities e ON e.id = rel.r
              CROSS JOIN links l ON l.src = rel.r AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител')"
         ),
         [],
@@ -281,7 +281,7 @@ pub fn compute_flags(conn: &Connection) -> Result<()> {
         &format!(
             "SELECT DISTINCT l.dst cid, pep.name, p.start, p.end, l.since, l.role, m.confidence c FROM positions p
              JOIN entities pep ON pep.id = p.entity_id
-             JOIN links m ON m.src = p.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+             JOIN links m ON m.src = p.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
              JOIN links l ON l.src = m.dst AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител') AND l.since != ''
              WHERE l.since BETWEEN p.start AND date(coalesce(p.end, '9999-12-31'), '+730 days')"
         ),
@@ -357,7 +357,7 @@ fn local_politicians(conn: &Connection) -> Result<()> {
         conn,
         &format!(
             "SELECT DISTINCT l.dst cid, e.name, e.address mun, t.detail, m.confidence c FROM tags t
-             CROSS JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+             CROSS JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
              CROSS JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%'
                   AND l.role != '{CONTRACT_ROLE}'
              JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'кандидат (местни избори)'"
@@ -406,7 +406,7 @@ fn mp_interest(conn: &Connection) -> Result<()> {
         conn,
         &format!(
             "SELECT DISTINCT l.dst cid, e.id mp, e.name, m.confidence c FROM entities e
-             CROSS JOIN links m ON m.src = e.id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+             CROSS JOIN links m ON m.src = e.id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
              CROSS JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%'
                   AND l.role != '{CONTRACT_ROLE}'
              WHERE e.id LIKE 'ns:%'"
@@ -442,10 +442,10 @@ fn donors_and_money(conn: &Connection, owner_roles: &str) -> Result<()> {
         conn,
         &format!(
             "SELECT DISTINCT m.dst cid, d.donor_name, d.party, sum(d.amount + d.value) total FROM donations d
-             JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} AND m.dst LIKE 'c:%' GROUP BY m.dst, d.party
+             JOIN links m ON m.src = d.donor_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} AND m.dst LIKE 'c:%' GROUP BY m.dst, d.party
              UNION
              SELECT DISTINCT l.dst cid, d.donor_name, d.party, sum(d.amount + d.value) total FROM donations d
-             JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+             JOIN links m ON m.src = d.donor_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
              JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител')
              GROUP BY l.dst, d.party"
         ),

@@ -102,7 +102,7 @@ def compute_flags(conn):
     # ПЕП и списъци: фирми, в които възможно съвпадащо лице има действаща роля
     for r in conn.execute(f"""
         SELECT DISTINCT l2.dst cid, t.tag, t.detail, e.name, m.confidence c FROM tags t
-        JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+        JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
         JOIN links l2 ON l2.src = m.dst AND l2.until IS NULL AND l2.role != '{CONTRACT_ROLE}' AND l2.role NOT LIKE '≈%'
         JOIN entities e ON e.id = t.entity_id
         WHERE t.tag IN ('ПЕП', 'списък за финансиране на тероризма')""").fetchall():
@@ -120,7 +120,7 @@ def compute_flags(conn):
         add(r["dst"], "offshore_leaks", f"{r['name']}, съвпадение по име, {conf_text(r['c'])}", conf_weight(3, r["c"]))
     # санкции: самото лице/фирма в ТР и фирмите, в които съвпадащото лице има действаща роля
     for r in conn.execute(f"""SELECT DISTINCT m.dst tid, e.name, t.detail, m.confidence c FROM tags t
-                               JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+                               JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
                                JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'санкции'""").fetchall():
         detail = f"{r['name']}: {r['detail'][:160]}; съвпадение по име, {conf_text(r['c'])}"
         add(r["tid"], "sanctioned", detail, conf_weight(6, r["c"]))
@@ -146,7 +146,7 @@ def compute_flags(conn):
         elected.add((db.norm(t["name"]), db.norm(t["municipality"] or "")))
     for r in conn.execute(f"""
         SELECT DISTINCT l.dst cid, e.name, e.address mun, t.detail, m.confidence c FROM tags t
-        CROSS JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+        CROSS JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
         CROSS JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%'
              AND l.role != '{CONTRACT_ROLE}'
         JOIN entities e ON e.id = t.entity_id WHERE t.tag = 'кандидат (местни избори)'""").fetchall():
@@ -169,7 +169,7 @@ def compute_flags(conn):
     # депутат (≈) с комисия или внесени законопроекти в сектора, от който фирмата му получава пари
     for r in conn.execute(f"""
         SELECT DISTINCT l.dst cid, e.id mp, e.name, m.confidence c FROM entities e
-        CROSS JOIN links m ON m.src = e.id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+        CROSS JOIN links m ON m.src = e.id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
         CROSS JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%'
              AND l.role != '{CONTRACT_ROLE}'
         WHERE e.id LIKE 'ns:%'""").fetchall():
@@ -208,11 +208,11 @@ def compute_flags(conn):
     fam = f"f.role IN ('{PARENT_ROLE}', '{SIBLING_ROLE}')"
     for r in conn.execute(f"""
         WITH pm AS (SELECT DISTINCT t.entity_id pep, m.dst p FROM tags t
-                    CROSS JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} WHERE t.tag = 'ПЕП'),
+                    CROSS JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} WHERE t.tag = 'ПЕП'),
              rel AS (SELECT pm.pep, f.dst r FROM pm CROSS JOIN links f ON f.src = pm.p AND {fam}
                      UNION SELECT pm.pep, f.src FROM pm CROSS JOIN links f ON f.dst = pm.p AND {fam})
         SELECT DISTINCT l.dst cid, pep.name pn, e.name rn FROM rel
-        JOIN entities pep ON pep.id = rel.pep JOIN entities e ON e.id = rel.r
+        CROSS JOIN entities pep ON pep.id = rel.pep CROSS JOIN entities e ON e.id = rel.r
         CROSS JOIN links l ON l.src = rel.r AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител')
         """).fetchall():
         add(r["cid"], "pep_family", f"{r['rn']} е възможен роднина на {r['pn']} (ПЕП); двойно съвпадение по имена", 2)
@@ -258,10 +258,10 @@ def compute_flags(conn):
     # дарители: фирмата сама е дарител или неин собственик/управител е (≈ по име)
     donor_firms = conn.execute(f"""
         SELECT DISTINCT m.dst cid, d.donor_name, d.party, sum(d.amount + d.value) total FROM donations d
-        JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} AND m.dst LIKE 'c:%' GROUP BY m.dst, d.party
+        JOIN links m ON m.src = d.donor_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} AND m.dst LIKE 'c:%' GROUP BY m.dst, d.party
         UNION
         SELECT DISTINCT l.dst cid, d.donor_name, d.party, sum(d.amount + d.value) total FROM donations d
-        JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+        JOIN links m ON m.src = d.donor_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
         JOIN links l ON l.src = m.dst AND l.until IS NULL AND l.dst LIKE 'c:%' AND l.role IN ({roles}, 'управител')
         GROUP BY l.dst, d.party""").fetchall()  # само собственик или управител, не всеки член на съвет
     money = {}
@@ -290,7 +290,7 @@ def compute_flags(conn):
     for r in conn.execute(f"""
         SELECT DISTINCT l.dst cid, pep.name, p.start, p.end, l.since, l.role, m.confidence c FROM positions p
         JOIN entities pep ON pep.id = p.entity_id
-        JOIN links m ON m.src = p.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+        JOIN links m ON m.src = p.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
         JOIN links l ON l.src = m.dst AND l.dst LIKE 'c:%' AND l.role IN ({owner_roles}, 'управител') AND l.since != ''
         WHERE l.since BETWEEN p.start AND date(coalesce(p.end, '9999-12-31'), '+730 days')""").fetchall():
         when = "по време на мандата" if not r["end"] or r["since"] <= r["end"] else f"след мандата (до {r['end']})"

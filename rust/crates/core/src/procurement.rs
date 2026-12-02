@@ -92,13 +92,16 @@ impl<'a> Relations<'a> {
     }
 }
 
+/// Съперничество има само в процедура с един победител: при обособени позиции всеки участник печели своя част
+/// (1524 от 1797 общи процедури в TED), затова тези не се броят за картел, редуване и фиктивни участници.
 pub fn run(conn: &Connection) -> Result<()> {
     let rel = Relations::new(conn)?;
     // 1) свързани фирми, които участват една срещу друга в една процедура
     for p in rows(
         conn,
         "SELECT a.bidder_id a, b.bidder_id b, count(*) n, sum(a.won) wa, sum(b.won) wb
-         FROM tenders a JOIN tenders b ON a.notice = b.notice AND a.bidder_id < b.bidder_id GROUP BY a.bidder_id, b.bidder_id",
+         FROM tenders a JOIN tenders b ON a.notice = b.notice AND a.bidder_id < b.bidder_id
+         WHERE a.notice IN (SELECT notice FROM tenders GROUP BY notice HAVING sum(won) = 1) GROUP BY a.bidder_id, b.bidder_id",
         [],
     )? {
         let (a, b, n) = (s(&p, "a"), s(&p, "b"), f(&p, "n") as i64);
@@ -115,12 +118,12 @@ pub fn run(conn: &Connection) -> Result<()> {
         }
     }
     // 2) фиктивен участник: много участия, нито една победа, почти винаги губи от един и същ
-    for r in rows(conn, &format!("SELECT bidder_id, count(*) n FROM tenders GROUP BY bidder_id HAVING n >= {COVER_MIN_BIDS} AND sum(won) = 0"), [])? {
+    for r in rows(conn, &format!("SELECT bidder_id, count(*) n FROM tenders WHERE notice IN (SELECT notice FROM tenders GROUP BY notice HAVING sum(won) = 1) GROUP BY bidder_id HAVING n >= {COVER_MIN_BIDS} AND sum(won) = 0"), [])? {
         let bidder = s(&r, "bidder_id");
         let top = rows(
             conn,
             "SELECT w.bidder_id, count(*) k FROM tenders t JOIN tenders w ON w.notice = t.notice AND w.won = 1
-             WHERE t.bidder_id = ? GROUP BY w.bidder_id ORDER BY k DESC LIMIT 1",
+             WHERE t.bidder_id = ? AND t.notice IN (SELECT notice FROM tenders GROUP BY notice HAVING sum(won) = 1) GROUP BY w.bidder_id ORDER BY k DESC LIMIT 1",
             [bidder],
         )?;
         if let Some(t) = top.first().filter(|t| f(t, "k") / f(&r, "n") >= COVER_SHARE) {

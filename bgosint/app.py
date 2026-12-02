@@ -25,6 +25,8 @@ app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
 tpl.env.globals.update(EVIDENCE=match.EVIDENCE, LEVEL=match.level_name, LEVELS=match.LEVELS, FLAG_NAMES=FLAG_NAMES, GROUPS=graph.GROUPS, group=graph.group, STATUSES=casework.STATUSES,
                        CLAIM_STATUSES=casework.CLAIM_STATUSES, SOURCE_KINDS=casework.SOURCE_KINDS, STORIES=leads.STORIES)
+# кратките имена на флаговете: общи с Rust версията (rust/crates/core/src/labels.json)
+tpl.env.globals["FLAG_SHORT"] = __import__("json").loads((HERE.parent / "rust/crates/core/src/labels.json").read_text("utf-8"))["FLAG_SHORT"]
 tpl.env.filters["money"] = lambda v: f"{v or 0:,.0f}".replace(",", " ")
 MAX_UPLOAD = 20 * 1024 * 1024
 
@@ -509,7 +511,7 @@ def buyers_page(request: Request, q: str = ""):
         sql += " AND buyer_name LIKE ?"
         args.append(f"%{q}%")
     with conn() as c:
-        rows = c.execute(sql + " GROUP BY buyer_id HAVING n >= 3 ORDER BY v DESC LIMIT 300", args).fetchall()
+        rows = [dict(r) for r in c.execute(sql + " GROUP BY buyer_id HAVING n >= 3 ORDER BY v DESC LIMIT 300", args)]
     return render(request, "buyers.html", rows=rows, q=q)
 
 
@@ -638,7 +640,7 @@ def path_page(request: Request, a: str = "", b: str = "", date: str = "", groups
 @app.get("/flags", response_class=HTMLResponse)
 def flags_page(request: Request, code: str = "", page: int = Query(1, ge=1)):
     with conn() as c:
-        counts = c.execute("SELECT code, count(*) n FROM flags GROUP BY code ORDER BY n DESC").fetchall()
+        counts = [dict(r) for r in c.execute("SELECT code, count(*) n FROM flags GROUP BY code ORDER BY n DESC")]
         sql = """SELECT e.id, e.name, e.kind, sum(f.weight) score, group_concat(f.code, ',') codes,
                         group_concat(f.detail, ' · ') details FROM flags f JOIN entities e ON e.id = f.entity_id"""
         args = []

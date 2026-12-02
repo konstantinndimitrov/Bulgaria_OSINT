@@ -152,7 +152,7 @@ fn parked_ownership(conn: &Connection) -> Result<()> {
     let political: HashSet<String> = rows(
         conn,
         &format!(
-            "SELECT DISTINCT p.name FROM tags t JOIN links m ON m.src = t.entity_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+            "SELECT DISTINCT p.name FROM tags t JOIN links m ON m.src = t.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
              JOIN entities p ON p.id = m.dst WHERE t.tag IN ('ПЕП', 'кандидат (местни избори)')"
         ),
         [],
@@ -279,10 +279,10 @@ fn donation_to_ruling(conn: &Connection) -> Result<()> {
         conn,
         &format!(
             "SELECT m.dst cid, d.date, d.party, d.donor_name, d.amount + d.value amt FROM donations d
-               JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} AND m.dst LIKE 'c:%'
+               JOIN links m ON m.src = d.donor_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG} AND m.dst LIKE 'c:%'
              UNION
              SELECT l.dst, d.date, d.party, d.donor_name, d.amount + d.value FROM donations d
-               JOIN links m ON m.src = d.donor_id AND m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
+               JOIN links m ON m.src = d.donor_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}
                JOIN links l ON l.src = m.dst AND l.dst LIKE 'c:%' AND l.role NOT LIKE '≈%' AND l.role != 'изпълнител по поръчка'
                AND l.until IS NULL"
         ),

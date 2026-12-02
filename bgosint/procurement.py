@@ -50,11 +50,16 @@ class Relations:
         return "; ".join(reasons)
 
 
+# Съперничество има само в процедура с един победител: при обособени позиции всеки печели своя част.
+SINGLE_WINNER = "(SELECT notice FROM tenders GROUP BY notice HAVING sum(won) = 1)"
+
+
 def run(conn, add):
     rel = Relations(conn)
     # 1) свързани фирми, които участват една срещу друга в една процедура
     pairs = conn.execute("""SELECT a.bidder_id a, b.bidder_id b, count(*) n, sum(a.won) wa, sum(b.won) wb
                             FROM tenders a JOIN tenders b ON a.notice = b.notice AND a.bidder_id < b.bidder_id
+                            WHERE a.notice IN (SELECT notice FROM tenders GROUP BY notice HAVING sum(won) = 1)
                             GROUP BY a.bidder_id, b.bidder_id""").fetchall()
     for p in pairs:
         why = rel.why(p["a"], p["b"])
@@ -66,10 +71,10 @@ def run(conn, add):
                 add(x, "bid_rotation", f"редува победите с {rel.name(y)}: {p['n']} общи процедури, "
                                        f"{p['wa'] if x == p['a'] else p['wb']} спечелени", 2)
     # 2) фиктивен участник: много участия, нито една победа, почти винаги губи от един и същ
-    for r in conn.execute(f"""SELECT bidder_id, count(*) n FROM tenders GROUP BY bidder_id
+    for r in conn.execute(f"""SELECT bidder_id, count(*) n FROM tenders WHERE notice IN (SELECT notice FROM tenders GROUP BY notice HAVING sum(won) = 1) GROUP BY bidder_id
                               HAVING n >= {COVER_MIN_BIDS} AND sum(won) = 0""").fetchall():
         top = conn.execute("""SELECT w.bidder_id, count(*) k FROM tenders t JOIN tenders w ON w.notice = t.notice AND w.won = 1
-                              WHERE t.bidder_id = ? GROUP BY w.bidder_id ORDER BY k DESC LIMIT 1""", (r[0],)).fetchone()
+                              WHERE t.bidder_id = ? AND t.notice IN (SELECT notice FROM tenders GROUP BY notice HAVING sum(won) = 1) GROUP BY w.bidder_id ORDER BY k DESC LIMIT 1""", (r[0],)).fetchone()
         if top and top["k"] / r["n"] >= COVER_SHARE:
             add(r[0], "cover_bidder", f"{r['n']} участия без победа; в {top['k']} печели {rel.name(top[0])}", 2)
             add(top[0], "cover_bidder", f"постоянен губещ съперник: {rel.name(r[0])} ({top['k']} процедури)", 2)

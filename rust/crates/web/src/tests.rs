@@ -268,3 +268,21 @@ async fn document_upload_finds_names() {
     assert_eq!(get(&app, "/docs/9", None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(post(&app, "/e/p:1/financials", "").await.0, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn search_by_address_and_person_roles() {
+    let (d, app) = setup(false, false);
+    let c = bgosint_core::connect(d.path().join("t.db")).unwrap();
+    c.execute_batch(
+        "UPDATE entities SET address_key = '68134 гр софия шипка 6' WHERE id = 'c:206111111';
+         INSERT INTO entities(id, kind, name, name_norm) VALUES('p:1', 'person', 'Иван Петров', 'иван петров');
+         INSERT INTO links(src, dst, role, since, until, source) VALUES('p:1', 'c:206111111', 'управител', '2022-01-01', NULL, 'ТР');
+         INSERT INTO search(id, text) SELECT id, search_text(name) FROM entities WHERE id = 'p:1';",
+    )
+    .unwrap();
+    let (s, html) = get(&app, "/search?kind=address&q=%D0%A1%D0%BE%D1%84%D0%B8%D1%8F+%D0%A8%D0%B8%D0%BF%D0%BA%D0%B0+6", None).await;
+    assert_eq!(s, StatusCode::OK, "{html}");
+    assert!(html.contains("ДАРК ФОРЕСТ"), "{html}");
+    let (_, html) = get(&app, "/search?kind=roles&q=%D0%B8%D0%B2%D0%B0%D0%BD+%D0%BF%D0%B5%D1%82%D1%80%D0%BE%D0%B2", None).await;
+    assert!(html.contains("ДАРК ФОРЕСТ") && html.contains("управител"), "{html}");
+}
