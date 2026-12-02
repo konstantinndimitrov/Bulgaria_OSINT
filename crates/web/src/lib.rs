@@ -92,9 +92,20 @@ pub fn app(cfg: &Config) -> Result<Router> {
         .merge(docs::routes())
         .merge(viz::routes())
         .nest_service("/static", ServeDir::new(cfg.web_dir.join("static")))
+        .layer(axum::middleware::from_fn(cache_static))
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth::middleware))
         .layer(CompressionLayer::new()) // HTML и JSON се свиват 5–10 пъти
         .with_state(state))
+}
+
+/// Файловете в /static се викат с версия (?v=N), която сменяме при всяка промяна: браузърът може да ги пази година.
+async fn cache_static(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let versioned = req.uri().path().starts_with("/static/") && req.uri().query().is_some_and(|q| q.contains("v="));
+    let mut res = next.run(req).await;
+    if versioned && res.status().is_success() {
+        res.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("public, max-age=31536000, immutable"));
+    }
+    res
 }
 
 pub async fn serve(cfg: Config, addr: SocketAddr) -> Result<()> {

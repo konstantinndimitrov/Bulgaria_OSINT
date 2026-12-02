@@ -171,7 +171,7 @@ a.chip:hover { border-color: var(--accent); text-decoration: none; }
 .tabs a { padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
 .tabs a:hover { color: var(--text); text-decoration: none; }
 .tabs a.on { color: var(--accent); border-color: var(--accent); }
-.tabs small { font-family: var(--mono); opacity: .7; }
+.tabs small { font-family: var(--mono); }
 .tab { display: none; }
 .tab.on { display: block; }
 
