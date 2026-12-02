@@ -1,4 +1,4 @@
-//! Команден ред (bgosint/__main__.py). Пренесени досега: serve, adduser, analyze.
+//! Команден ред (bgosint/__main__.py). Пренесени досега: serve, adduser, analyze, import.
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -33,6 +33,18 @@ enum Cmd {
     Analyze,
     /// само флаговете (както след решение на журналист): без роднините и обръчите
     Flags,
+    /// внася източник: annexes (анекси от ЦАИС ЕОП, след `python -m bgosint eop`), concessions (НКР)
+    Import {
+        #[arg(value_enum)]
+        source: Source,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Source {
+    Annexes,
+    AnnexNotices,
+    Concessions,
 }
 
 #[tokio::main]
@@ -61,6 +73,21 @@ async fn main() -> Result<()> {
             let t = std::time::Instant::now();
             bgosint_core::analysis::refresh_flags(&conn)?;
             eprintln!("флагове: {:.0} s", t.elapsed().as_secs_f64());
+            Ok(())
+        }
+        Cmd::Import { source } => {
+            let conn = bgosint_core::connect(&cli.db)?;
+            match source {
+                Source::Annexes => eprintln!("анекси: {} договора", bgosint_ingest::annexes::run(&conn)?),
+                Source::AnnexNotices => {
+                    let n = tokio::task::block_in_place(|| bgosint_ingest::annex_notices::run(&conn))?;
+                    eprintln!("обявления за анекси: {n}");
+                }
+                Source::Concessions => {
+                    let (n, linked) = tokio::task::block_in_place(|| bgosint_ingest::concessions::run(&conn))?;
+                    eprintln!("концесии: {n} партиди, {linked} свързани с фирма");
+                }
+            }
             Ok(())
         }
         Cmd::Adduser { name } => {

@@ -47,7 +47,7 @@
     <thead><tr><th>Име</th><th>Вид</th><th>Досие</th><th>В ТР</th></tr></thead>
     {% for r in leaks %}<tr><td>{{ m.ent(r.id, r.name) }}</td>
       <td class="small">{{ {'offshore': 'офшорна фирма', 'person': 'лице', 'company': 'фирма'}.get(r.kind, r.kind) }}</td>
-      <td class="small muted">{{ r.detail }}</td>
+      <td class="small muted">{{ r.detail | links }}</td>
       <td>{% for mid in (r.matches or '').split(',') if mid %}<a class="chip" href="/e/{{ mid | urlencode }}">≈ виж</a>{% endfor %}</td></tr>
     {% else %}<tr><td colspan="4" class="muted">Няма.</td></tr>{% endfor %}
   </table>

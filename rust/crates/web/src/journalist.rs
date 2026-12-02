@@ -185,7 +185,11 @@ pub fn flags_page(c: &Connection, code: &str, page: i64) -> anyhow::Result<J> {
            group_concat(code, ',') codes, group_concat(detail, ' · ') details FROM flags{filter} GROUP BY entity_id) f
          JOIN entities e ON e.id = f.entity_id ORDER BY f.score DESC, e.id"
     );
-    let (r, more) = paged(c, &sql, args, page)?;
+    let (mut r, more) = paged(c, &sql, args, page)?;
+    for x in r.iter_mut() {
+        let rates = all(c, "SELECT * FROM flag_rates WHERE entity_id=?", [x["id"].as_str().unwrap_or("")])?;
+        x.insert("rates".into(), rates);
+    }
     Ok(json!([r, more]))
 }
 
@@ -269,7 +273,7 @@ pub fn resolve(c: &Connection, q: &str) -> anyhow::Result<String> {
 async fn path(S(st): S<State>, p: Page) -> Out {
     let (a, b) = (p.str("a"), p.str("b"));
     let d = param!(parse_date(&p.str("date")));
-    let gs: Vec<&'static str> = parse_groups(&p.str("groups"));
+    let gs = public_groups(parse_groups(&p.str("groups")), p.anon());
     let searched = !a.is_empty() && !b.is_empty();
     let (steps_, elements) = if searched {
         let (a, b, d, gs) = (a.clone(), b.clone(), d.clone(), gs.clone());
@@ -285,7 +289,13 @@ async fn path(S(st): S<State>, p: Page) -> Out {
         (J::Null, vec![])
     };
     let via_match = steps_.as_array().into_iter().flatten().any(|x| x[1]["role"].as_str().is_some_and(|r| r.starts_with('≈')));
-    render(&st, &p, "path.html", context! { a, b, date => d.unwrap_or_default(), groups => gs, steps => steps_, elements, searched, via_match })
+    // сигурността на пътя е тази на най-слабото ≈ звено
+    let weakest = elements
+        .iter()
+        .filter(|e| e["data"]["cert"].as_str().is_some_and(|c| c != "exact"))
+        .filter_map(|e| e["data"]["confidence"].as_f64())
+        .fold(None, |m: Option<f64>, c| Some(m.map_or(c, |m| m.min(c))));
+    render(&st, &p, "path.html", context! { a, b, date => d.unwrap_or_default(), groups => gs, steps => steps_, elements, searched, via_match, weakest })
 }
 
 pub fn markdown_response(title: &str, rep: &J, filename: &str) -> Response {
@@ -301,7 +311,7 @@ async fn path_report(S(st): S<State>, p: Page) -> Out {
         return Ok(detail(StatusCode::UNPROCESSABLE_ENTITY, "a, b: задължителни"));
     };
     let d = param!(parse_date(&p.str("date")));
-    let gs = parse_groups(&p.str("groups"));
+    let gs = public_groups(parse_groups(&p.str("groups")), p.anon());
     let found = db(&st, move |c| {
         let (x, y) = (resolve(c, &a)?, resolve(c, &b)?);
         let Some((nodes, links)) = graph::shortest_path(c, &[x], &[y], d.as_deref(), &gs, 6)? else { return Ok(None) };
@@ -773,4 +783,15 @@ async fn export_entity(S(st): S<State>, Path(rest): Path<String>, p: Page) -> Ou
     })
     .await?;
     Ok(graphml_response(body, "graph.graphml"))
+}
+
+/// Без вход пътят не минава през ≈ съвпадения и роднини: те са хипотези за проверка.
+fn public_groups(mut gs: Vec<&'static str>, anon: bool) -> Vec<&'static str> {
+    if anon {
+        gs.retain(|g| !["match", "family"].contains(g));
+        if gs.is_empty() {
+            gs = vec!["mgmt", "own"];
+        }
+    }
+    gs
 }

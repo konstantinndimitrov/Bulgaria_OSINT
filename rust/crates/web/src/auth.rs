@@ -14,7 +14,10 @@ use crate::{db, AppError, State, Viewer};
 /// те са хипотези за проверка, не факти, и не се публикуват за конкретни хора.
 const PUBLIC_PATHS: &[&str] = &[
     "/search", "/e/", "/life/", "/tr/", "/contracts", "/buyers", "/eufunds", "/sources", "/static/",
-    "/api/search", "/api/graph/", "/api/entity/", "/api/flows/", "/api/months", "/api/timeline/",
+    "/api/search", "/api/graph/", "/api/entity/", "/api/flows/", "/api/heatmap/","/api/months", "/api/timeline/", "/api/history/",
+    // анализите: само четене, ≈ под високата сигурност са скрити (entity.rs, journalist.rs)
+    "/flags", "/rings", "/path", "/donations", "/peps", "/declarations", "/sanctions", "/media", "/map", "/offshore",
+    "/api/map", "/api/rotation/", "/api/split/",
 ];
 const MAX_FAILED: usize = 10;
 const FAILED_WINDOW: Duration = Duration::from_secs(15 * 60);

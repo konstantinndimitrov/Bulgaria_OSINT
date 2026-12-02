@@ -99,7 +99,7 @@ async fn api_search(S(st): S<State>, p: Page) -> Out {
     let out: Vec<_> = found
         .iter()
         .map(|r| {
-            let score = if p.anon() { json!(0) } else { r.get("score").cloned().unwrap_or(json!(0)) };
+            let score = r.get("score").cloned().unwrap_or(json!(0));
             json!({"id": r["id"], "name": r["name"], "kind": r["kind"], "score": score})
         })
         .collect();
@@ -120,7 +120,7 @@ fn text_filter(sql: &mut String, args: &mut Vec<SqlV>, q: &str, cols: &[&str], i
 async fn contracts(S(st): S<State>, p: Page) -> Out {
     let q = p.str("q");
     let single = param!(p.bool("single"));
-    let flagged = param!(p.bool("flagged")) && !p.anon();
+    let flagged = param!(p.bool("flagged"));
     let min_value = param!(p.float("min_value"));
     let page = param!(p.page());
     let mut sql = String::from(
@@ -172,7 +172,7 @@ async fn buyers(S(st): S<State>, p: Page) -> Out {
 
 async fn eufunds(S(st): S<State>, p: Page) -> Out {
     let (q, period) = (p.str("q"), p.str("period"));
-    let flagged = param!(p.bool("flagged")) && !p.anon();
+    let flagged = param!(p.bool("flagged"));
     let page = param!(p.page());
     let mut sql = String::from(
         "SELECT p.*, (SELECT coalesce(sum(weight),0) FROM flags f WHERE f.entity_id=p.beneficiary_id) score FROM eu_projects p WHERE 1",
@@ -219,7 +219,20 @@ async fn sources(S(st): S<State>, p: Page) -> Out {
     })
     .await?;
     let tr_files = meta.get("tr_imported").and_then(|v| v.as_str()).unwrap_or("").split(',').filter(|x| !x.is_empty()).count();
-    render(&st, &p, "sources.html", context! { meta, counts, tr_files })
+    let fresh = crate::sources::freshness(&meta, chrono::Local::now().date_naive());
+    let mut bars: Vec<(String, i64)> = Vec::new();
+    for (k, n) in &counts {
+        let k = k.trim_end_matches([',', ':']).to_string();
+        let n = n.as_i64().unwrap_or(0);
+        match bars.iter_mut().find(|b| b.0 == k) {
+            Some(b) => b.1 += n,
+            None => bars.push((k, n)),
+        }
+    }
+    bars.sort_by_key(|b| std::cmp::Reverse(b.1));
+    let max = bars.first().map_or(1, |b| b.1.max(1));
+    let bars: Vec<_> = bars.into_iter().map(|(k, n)| json!({"name": k, "n": n, "pct": (n * 100 / max).max(1)})).collect();
+    render(&st, &p, "sources.html", context! { meta, counts, tr_files, fresh, bars })
 }
 
 pub(crate) use param;

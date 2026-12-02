@@ -7,7 +7,7 @@
   <meta name="description" content="{% block description %}Свързани лица, фирми, обществени поръчки, еврофондове и дарения в България по открити данни.{% endblock %}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="/static/style.css?v=21">
+  <link rel="stylesheet" href="/static/style.css?v=27">
 </head>
 <body>
 {% set path = request.url.path %}
@@ -22,6 +22,17 @@
     <a href="/contracts" class="{{ 'on' if path.startswith('/contracts') }}"><i>€</i>Обществени поръчки</a>
     <a href="/buyers" class="{{ 'on' if path.startswith('/buyers') }}"><i>⌂</i>Възложители</a>
     <a href="/eufunds" class="{{ 'on' if path.startswith('/eufunds') }}"><i>✦</i>Еврофондове</a>
+    <a href="/path" class="{{ 'on' if path.startswith('/path') }}"><i>⇢</i>Път X → Y</a>
+    <span class="nav-h">Анализи</span>
+    <a href="/flags" class="{{ 'on' if path.startswith('/flags') }}"><i>⚑</i>Червени флагове</a>
+    <a href="/rings" class="{{ 'on' if path.startswith('/rings') }}"><i>⬡</i>Обръчи</a>
+    <a href="/donations" class="{{ 'on' if path.startswith('/donations') }}"><i>♦</i>Дарения за партии</a>
+    <a href="/peps" class="{{ 'on' if path.startswith('/peps') }}"><i>♜</i>Политически лица</a>
+    <a href="/declarations" class="{{ 'on' if path.startswith('/declarations') }}"><i>✎</i>Декларации (КПК)</a>
+    <a href="/sanctions" class="{{ 'on' if path.startswith('/sanctions') }}"><i>⛔</i>Санкции</a>
+    <a href="/media" class="{{ 'on' if path.startswith('/media') }}"><i>📺</i>Медии</a>
+    <a href="/map" class="{{ 'on' if path.startswith('/map') }}"><i>⌖</i>Карта</a>
+    <a href="/offshore" class="{{ 'on' if path.startswith('/offshore') }}"><i>⚓</i>Офшорни връзки</a>
     <a href="/sources" class="{{ 'on' if path.startswith('/sources') }}"><i>⛁</i>Източници</a>
     <a href="/login"><i>⎆</i>Вход за журналисти</a>
     {% else %}
@@ -52,7 +63,7 @@
     <a href="/audit" class="{{ 'on' if path.startswith('/audit') }}"><i>☰</i>Дневник</a>
     {% endif %}
   </nav>
-  <p class="side-foot">Данни от публични регистри. Всеки факт е с източник и дата. ≈ означава съвпадение по име, не доказана самоличност.</p>
+  <p class="side-foot">Данни от публични регистри. Всеки факт е с източник и дата. ≈ означава съвпадение по име, не доказана самоличност. Червените флагове са сигнали за проверка, не доказателства за нарушение.</p>
 </aside>
 <main>{% block body %}{% endblock %}</main>
 {% block scripts %}{% endblock %}

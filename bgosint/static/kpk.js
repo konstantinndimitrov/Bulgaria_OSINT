@@ -81,6 +81,7 @@
       const right = Math.cos(a) >= 0;
       el("text", { x: x2 + (right ? 9 : -9), y: y2 + 4, "text-anchor": right ? "start" : "end" }, g).textContent =
         (rel ? "≈ " : "") + cut(o.name, 24);
+      el("title", {}, g).textContent = o.name;
       return { line, g };
     });
     return { ch, c, j, beams };
@@ -89,7 +90,9 @@
   const core = el("g", { class: "orbit-core" });
   if (TR) el("rect", { x: CX - 24, y: CY - 24, width: 48, height: 48, rx: 4, transform: `rotate(45 ${CX} ${CY})`, filter: "url(#kpk-glow)" }, core);
   else el("circle", { cx: CX, cy: CY, r: 22, filter: "url(#kpk-glow)" }, core);
-  el("text", { x: CX, y: CY + (TR ? 56 : 42), "text-anchor": "middle" }, core).textContent = cut(D.name, 34);
+  const coreName = el("text", { x: CX, y: CY + (TR ? 56 : 42), "text-anchor": "middle" }, core);
+  coreName.textContent = cut(D.name, 34);
+  el("title", {}, coreName).textContent = D.name;
   const yearText = el("text", { x: CX, y: CY + 6, "text-anchor": "middle", class: "orbit-year" }, core);
 
   const SIGN = { "нов дял": "+", "дялът изчезва": "−", "прехвърлен дял": "⇢", "влиза": "+", "излиза": "−" };

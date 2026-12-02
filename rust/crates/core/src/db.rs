@@ -150,9 +150,16 @@ pub fn search(conn: &Connection, q: &str, limit: i64, kind: Option<&str>) -> Res
         return Ok(vec![]); // trigram индексът не търси по-къси низове
     }
     let phrase = format!("\"{}\"", q.replace('"', "\"\""));
+    // Обща дума („иванов“) съвпада с 60 000 записа; четенето на всички от диска отнема до половин минута.
+    // Подреждаме само кандидатите: първите 1000, всички с флагове и тези, чието име е или започва със заявката.
+    // shortcut: при над 1000 съвпадения без флаг и с друго начало на името част от тях не се показват; при оплакване — пълнотекстов ранг.
     let mut sql = String::from(
-        "SELECT e.*, (SELECT coalesce(sum(weight), 0) FROM flags f WHERE f.entity_id = e.id) score
-         FROM search s JOIN entities e ON e.id = s.id WHERE s.text MATCH ?1",
+        "WITH hits AS (SELECT id FROM search WHERE text MATCH ?1),
+         cand AS (SELECT id FROM (SELECT id FROM hits LIMIT 1000)
+           UNION SELECT id FROM hits WHERE id IN (SELECT entity_id FROM flags)
+           UNION SELECT id FROM entities INDEXED BY entities_norm WHERE name_norm >= ?2 AND name_norm < ?2 || char(1114111) AND id IN (SELECT id FROM hits))
+         SELECT e.*, (SELECT coalesce(sum(weight), 0) FROM flags f WHERE f.entity_id = e.id) score
+         FROM cand s JOIN entities e ON e.id = s.id WHERE 1",
     );
     if kind.is_some() {
         sql += " AND e.kind = ?4";

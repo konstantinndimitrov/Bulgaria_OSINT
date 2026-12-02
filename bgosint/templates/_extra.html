@@ -1,0 +1,30 @@
+{% if annexes %}
+<section id="annexes">
+  <h2>Анекси към договори</h2>
+  <table class="tbl"><thead><tr><th>Последен анекс</th><th>Поръчка</th><th>Договор</th><th class="num">Анекси</th><th class="num">Първоначално, €</th><th class="num">Крайно, €</th><th class="num">Промяна</th><th></th></tr></thead>
+    {% for a in annexes %}<tr><td class="mono">{{ a.last }}</td>
+      <td class="small">{% if a.url %}<a href="{{ a.url }}" target="_blank" rel="noopener">{{ (a.title or a.unp) }}</a>{% else %}{{ (a.title or a.unp) }}{% endif %}<div class="muted mono">{{ a.unp }}</div></td>
+      <td class="small mono">{{ a.contract_no }}</td><td class="num">{{ a.annexes }}</td>
+      <td class="num mono">{{ a.original | money }}</td><td class="num mono">{{ a.final | money }}</td>
+      <td class="num mono">{% if a.pct > 0 %}+{% endif %}{{ a.pct }}%</td>
+      <td>{% if a.notices %}<button class="ghost" onclick="this.nextElementSibling.showModal()">Анекси ({{ a.notices | length }})</button>
+        <dialog class="annex-dlg"><h3>{{ (a.title or a.unp) }} <span class="muted mono">{{ a.contract_no }}</span></h3>
+          <table class="tbl">{% for n in a.notices %}<tr><td class="mono">{{ n.published }}</td>
+            <td class="num mono">{% if n.before is not none %}{{ n.before | money }}{% else %}-{% endif %} → {% if n.after is not none %}{{ n.after | money }}{% else %}-{% endif %}{% if n.diff is not none %}<div class="muted">{% if n.diff > 0 %}+{% endif %}{{ n.diff | money }} €</div>{% endif %}</td>
+            <td class="small">{{ (n.reason or n.description or "") }}</td>
+            <td class="small">{% if n.ted %}<a href="{{ n.ted }}" target="_blank" rel="noopener">ТЕД</a>{% endif %}{% if n.pdf %} <a href="{{ n.pdf }}" target="_blank" rel="noopener">PDF</a>{% endif %}{% if n.eop %} <a href="{{ n.eop }}" target="_blank" rel="noopener">ЕОП</a>{% endif %}</td></tr>{% endfor %}</table>
+          <form method="dialog"><button class="ghost">Затвори</button></form></dialog>{% endif %}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}
+
+{% if concessions %}
+<section id="concessions">
+  <h2>Концесии</h2>
+  <table class="tbl"><thead><tr><th>Партида</th><th>Концесия</th><th>Концедент</th><th>Предмет</th><th>Местонахождение</th><th>Договор</th><th>Край</th></tr></thead>
+    {% for k in concessions %}<tr><td class="mono small">{{ k.id }}</td><td class="small">{{ (k.name or '') }}</td>
+      <td class="small">{{ k.grantor or '' }}</td><td class="small muted">{{ k.subject or '' }}</td><td class="small">{{ k.place or '' }}</td>
+      <td class="mono">{{ k.signed or '' }}</td><td class="mono">{{ k.ends or '' }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}

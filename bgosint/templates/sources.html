@@ -42,6 +42,15 @@
     <td>локално</td><td>Apache 2.0</td></tr>
 </table>
 
+<h2>Свежест на данните</h2>
+<table class="tbl">
+  <thead><tr><th>Източник</th><th>Последно обновяване</th><th>Възраст</th></tr></thead>
+  {% for f in fresh %}<tr class="{{ 'warn' if f.stale }}"><td><a href="{{ f.url }}" target="_blank" rel="noopener">{{ f.name.split(':')[0] }}</a></td>
+    <td class="mono">{{ f.last or '—' }}</td><td>{% if f.age is none %}няма данни{% else %}{{ f.age }} дни{% endif %}{% if f.stale %} <span class="muted small">остарели (над 30 дни)</span>{% endif %}</td></tr>{% endfor %}
+</table>
+<h2>Връзки по източник</h2>
+<div class="fresh">{% for b in bars %}<span>{{ b.name }}</span><i style="width: {{ b.pct }}%"></i><span class="mono">{{ b.n }}</span>{% endfor %}</div>
+
 <h2>Още не са включени</h2>
 <ul class="muted">
   <li>Декларации пред КПК (register.cacbg.bg): сайтът връща грешка в сертификата.</li>

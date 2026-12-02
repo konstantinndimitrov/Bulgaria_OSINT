@@ -6,15 +6,30 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::analysis::add;
+use crate::labels::{MATCH_ROLE, STRONG};
 use crate::leads::{PARENT_ROLE, SIBLING_ROLE};
-use crate::util::{commas, f, py, s};
+use crate::util::{commas, f, link, money, py, s};
 use crate::rows;
 
-const MIN_BUYER_CONTRACTS: i64 = 5;
-const MIN_BUYER_VALUE: f64 = 100_000.0;
-const CONCENTRATION: f64 = 0.5;
 const COVER_MIN_BIDS: i64 = 4;
 const COVER_SHARE: f64 = 0.75;
+/// Роля на лице `l.src` във фирмата `l.dst`, която се брои „към датата на договора“: собственик, управа, съвет
+/// (без ≈ съвпадения, поръчки, дарения, декларации пред КПК и запори/залози).
+pub const HELD_ROLE: &str = "l.src LIKE 'p:%' AND l.role NOT LIKE '≈%' AND l.role NOT IN ('изпълнител по поръчка', 'дарител')
+  AND l.role NOT LIKE '%(КПК)' AND l.role NOT LIKE '%запор%' AND l.role NOT LIKE '%залог%' AND l.role NOT LIKE '%длъжник%' AND l.role NOT LIKE '%кредитор%'";
+/// Длъжностите `p` на лицето от ТР `m.dst` (силно ≈ съвпадение с длъжностно лице); `join` е JOIN или CROSS JOIN
+/// (CROSS JOIN: от длъжностите към връзките, когато се тръгва от всички длъжности).
+pub fn posts(join: &str) -> String {
+    format!("positions p {join} links m ON m.src = p.entity_id AND +m.role = '{MATCH_ROLE}' AND m.confidence >= {STRONG}")
+}
+/// Длъжността `p` е действала на датата `d`; без известно начало не се брои. Място в съвет на държавно/общинско
+/// предприятие не се брои: в КПК това обикновено е същата фирма, не друга публична длъжност.
+pub fn post_on(d: &str) -> String {
+    format!(
+        "p.start != '' AND p.start <= {d} AND (p.end IS NULL OR p.end = '' OR p.end >= {d})
+         AND p.post NOT LIKE '%предприятия' AND p.post NOT LIKE '%дъщерни дружества'"
+    )
+}
 
 /// Защо две фирми не са независими: един обръч, общо лице, роднини, общ адрес.
 struct Relations<'a> {
@@ -65,18 +80,22 @@ impl<'a> Relations<'a> {
         Ok(n)
     }
 
+    fn link(&self, eid: &str) -> Result<String> {
+        Ok(link(eid, &self.name(eid)?))
+    }
+
     fn why(&self, a: &str, b: &str) -> Result<String> {
         let mut reasons = vec![];
         if let (Some(ra), Some(rb)) = (self.ring.get(a), self.ring.get(b)) {
             if *ra != 0 && ra == rb {
-                reasons.push(format!("един обръч #{ra}"));
+                reasons.push(link(&format!("ring:{ra}"), &format!("един обръч #{ra}")));
             }
         }
         let empty = HashSet::new();
         let (pa, pb) = (self.people.get(a).unwrap_or(&empty), self.people.get(b).unwrap_or(&empty));
         let shared: Vec<&String> = pa.intersection(pb).collect();
         if !shared.is_empty() {
-            let mut names = shared.iter().map(|p| self.name(p)).collect::<Result<Vec<_>>>()?;
+            let mut names = shared.iter().map(|p| self.link(p)).collect::<Result<Vec<_>>>()?;
             names.sort();
             names.truncate(3);
             reasons.push(format!("общо лице: {}", names.join(", ")));
@@ -108,12 +127,12 @@ pub fn run(conn: &Connection) -> Result<()> {
         let why = rel.why(a, b)?;
         if !why.is_empty() {
             for (x, y) in [(a, b), (b, a)] {
-                add(conn, x, "collusion", &format!("участва срещу {} в {n} процедури, а са свързани ({why})", rel.name(y)?), 4)?;
+                add(conn, x, "collusion", &format!("участва срещу {} в {n} процедури, а са свързани ({why})", rel.link(y)?), 4)?;
             }
         } else if n >= 3 && f(&p, "wa") != 0.0 && f(&p, "wb") != 0.0 {
             for (x, y) in [(a, b), (b, a)] {
                 let won = if x == a { py(p.get("wa")) } else { py(p.get("wb")) };
-                add(conn, x, "bid_rotation", &format!("редува победите с {}: {n} общи процедури, {won} спечелени", rel.name(y)?), 2)?;
+                add(conn, x, "bid_rotation", &format!("редува победите с {}: {n} общи процедури, {won} спечелени", rel.link(y)?), 2)?;
             }
         }
     }
@@ -128,37 +147,12 @@ pub fn run(conn: &Connection) -> Result<()> {
         )?;
         if let Some(t) = top.first().filter(|t| f(t, "k") / f(&r, "n") >= COVER_SHARE) {
             let k = py(t.get("k"));
-            add(conn, bidder, "cover_bidder", &format!("{} участия без победа; в {k} печели {}", py(r.get("n")), rel.name(s(t, "bidder_id"))?), 2)?;
-            add(conn, s(t, "bidder_id"), "cover_bidder", &format!("постоянен губещ съперник: {} ({k} процедури)", rel.name(bidder)?), 2)?;
+            add(conn, bidder, "cover_bidder", &format!("{} участия без победа; в {k} печели {}", py(r.get("n")), rel.link(s(t, "bidder_id"))?), 2)?;
+            add(conn, s(t, "bidder_id"), "cover_bidder", &format!("постоянен губещ съперник: {} ({k} процедури)", rel.link(bidder)?), 2)?;
         }
     }
-    // 3) концентрация при възложител и повтарящи се двойки с една оферта
-    let totals: HashMap<String, (i64, f64)> =
-        rows(conn, "SELECT buyer_id, count(*) n, sum(value) v FROM public_contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id", [])?
-            .iter()
-            .map(|r| (s(r, "buyer_id").to_string(), (f(r, "n") as i64, f(r, "v"))))
-            .collect();
-    for r in rows(
-        conn,
-        "SELECT buyer_id, buyer_name, winner_id, count(*) n, sum(value) v, coalesce(sum(bids = 1), 0) single
-         FROM public_contracts WHERE buyer_id IS NOT NULL GROUP BY buyer_id, winner_id",
-        [],
-    )? {
-        let (n_all, v_all) = totals.get(s(&r, "buyer_id")).copied().unwrap_or((0, 0.0));
-        let v = f(&r, "v");
-        if n_all >= MIN_BUYER_CONTRACTS && v_all >= MIN_BUYER_VALUE && v / v_all >= CONCENTRATION {
-            add(
-                conn,
-                s(&r, "winner_id"),
-                "concentration",
-                &format!("{:.0}% от поръчките на {} ({} € от {} €)", 100.0 * v / v_all, py(r.get("buyer_name")), commas(v), commas(v_all)),
-                2,
-            )?;
-        }
-        if f(&r, "single") >= 3.0 {
-            add(conn, s(&r, "winner_id"), "single_bid_pair", &format!("{} поръчки с една оферта от {}", py(r.get("single")), py(r.get("buyer_name"))), 3)?;
-        }
-    }
+    // 3) концентрация при възложител и повтарящи се двойки с една оферта – спрямо сектора и възложителя
+    crate::baselines::buyer_pairs(conn)?;
     // 4) поръчка до година след дарение (от фирмата или от неин собственик/управител, ≈ по име)
     for r in rows(
         conn,
@@ -189,5 +183,68 @@ pub fn run(conn: &Connection) -> Result<()> {
             2,
         )?;
     }
+    // 5) анекси: крайната стойност на договора е с над 20% над първоначалната (ЦАИС ЕОП) – спрямо всички и възложителя
+    crate::baselines::overrun(conn)?;
+    // 6) към датата на договора собственик/управител е бил и длъжностно лице (и двата периода с известно начало);
+    // CROSS JOIN: от длъжностите към връзките, иначе SQLite обхожда всички връзки; повторените вписвания на
+    // същата роля (няколко `since`) броят договора веднъж
+    for r in rows(
+        conn,
+        &format!(
+            "WITH hit AS (SELECT l.dst cid, l.src pid, l.role, p.post, c.id k, c.date, c.value, min(l.since) since FROM {}
+               CROSS JOIN links l ON l.src = m.dst AND l.dst LIKE 'c:%' AND {HELD_ROLE} AND l.since != ''
+               CROSS JOIN public_contracts c ON c.winner_id = l.dst AND c.date != '' AND c.date >= l.since AND (l.until IS NULL OR c.date < l.until)
+               WHERE {} GROUP BY l.dst, l.src, l.role, p.post, c.id)
+             SELECT h.cid, h.pid, e.name, h.role, min(h.since) since, h.post, count(*) n, sum(h.value) v, min(h.date) d0, max(h.date) d1
+             FROM hit h JOIN entities e ON e.id = h.pid GROUP BY h.cid, h.pid, h.role, h.post",
+            posts("CROSS JOIN"),
+            post_on("c.date")
+        ),
+        [],
+    )? {
+        add(
+            conn,
+            s(&r, "cid"),
+            "official_owner_at_contract",
+            &format!(
+                "{} ({} от {}) е {} при {} поръчки за {} € ({} – {})",
+                link(s(&r, "pid"), s(&r, "name")),
+                s(&r, "role"),
+                s(&r, "since"),
+                s(&r, "post").replace(',', " –"),
+                py(r.get("n")),
+                money(f(&r, "v")),
+                s(&r, "d0"),
+                s(&r, "d1")
+            ),
+            3,
+        )?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn official_owner_only_when_dates_overlap() {
+        let (_d, c) = crate::db::test_db();
+        c.execute_batch(
+            "INSERT INTO entities(id, kind, name) VALUES('c:1','company','А'),('p:1','person','Иван Петров'),('p:2','person','Петър Иванов'),
+               ('kpk:1','person','Иван Петров');
+             INSERT INTO links(src, dst, role, since, until, source, confidence) VALUES
+               ('p:1','c:1','управител','2020-01-01','2023-01-01','ТР',NULL),('p:2','c:1','съдружник','',NULL,'ТР',NULL),
+               ('kpk:1','p:1','≈ възможно същото лице','',NULL,'анализ',95),('kpk:1','p:2','≈ възможно същото лице','',NULL,'анализ',95);
+             INSERT INTO positions VALUES('kpk:1','кмет, Община Х','2021-01-01',NULL,'КПК');
+             INSERT INTO contracts(id, winner_id, value, date) VALUES('a','c:1',1000,'2022-05-01'),('b','c:1',2000,'2019-01-01'),
+               ('c','c:1',4000,'2024-01-01'),('d','c:1',8000,'2020-06-01'),('e','c:1',16000,'');",
+        )
+        .unwrap();
+        crate::baselines::build(&c).unwrap();
+        run(&c).unwrap();
+        let got: Vec<String> = c.prepare("SELECT detail FROM flags WHERE code='official_owner_at_contract'").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(got, ["[[p:1|Иван Петров]] (управител от 2020-01-01) е кмет – Община Х при 1 поръчки за 1 000 € (2022-05-01 – 2022-05-01)"]);
+    }
 }
