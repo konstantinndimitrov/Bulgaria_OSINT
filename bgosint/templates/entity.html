@@ -73,7 +73,7 @@
   {% if e.id.startswith('p:') and '@' in e.id %}<dt>Внимание</dt><dd>Лице без идентификатор в регистъра: възможни са съименници.</dd>{% endif %}
 </dl>
 
-<nav class="tabs" role="tablist">
+<nav class="tabs" aria-label="Раздели">
   <a href="#graph-tab" class="on">Граф</a>
   <a href="#links-tab">Връзки <small>{{ rows | length }}</small></a>
   {% if e.kind == 'company' %}<a href="#life-tab">Живот на фирмата</a>{% endif %}
@@ -252,11 +252,11 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
-<script src="/static/graph.js?v=13"></script>
-<script src="/static/kpk.js?v=5"></script>
-<script src="/static/charts.js?v=9"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/layout-base@2.0.1/layout-base.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/cose-base@2.2.0/cose-base.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/cytoscape-fcose@2.2.0/cytoscape-fcose.js"></script>
+<script defer src="/static/graph.js?v=13"></script>
+<script defer src="/static/kpk.js?v=5"></script>
+<script defer src="/static/charts.js?v=9"></script>
 {% endblock %}
